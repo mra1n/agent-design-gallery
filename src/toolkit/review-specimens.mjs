@@ -52,12 +52,71 @@ function rle(ids) {
   return out;
 }
 
+// Shared between both standalone mounting scripts. Restore on the inert
+// clone before attaching it or serializing it into an iframe.
+export function restoreSpecimenAttributes(root, tables) {
+  for (const { name, marker, values } of tables) {
+    for (const element of root.querySelectorAll(`[${marker}]`)) {
+      const value = values[parseInt(element.getAttribute(marker), 36)];
+      element.setAttribute(name, value);
+      element.removeAttribute(marker);
+    }
+  }
+  for (const template of root.querySelectorAll('template')) restoreSpecimenAttributes(template.content, tables);
+  return root;
+}
+
+function internAttributes(fragments) {
+  const buckets = [
+    { name: 'class', marker: 'data-rc', entries: new Map() },
+    { name: 'src', marker: 'data-ri', entries: new Map() },
+  ];
+  const used = new Set();
+  function visit(node) {
+    for (const attr of node.attrs ?? []) {
+      used.add(attr.name);
+      const bucket = buckets.find(({ name }) => name === attr.name);
+      if (!bucket || attr.namespace || (attr.name === 'src' && (node.tagName !== 'img' || !attr.value.startsWith('data:image/')))) continue;
+      const hits = bucket.entries.get(attr.value) ?? [];
+      hits.push(attr); bucket.entries.set(attr.value, hits);
+    }
+    for (const child of node.childNodes ?? []) visit(child);
+    if (node.content) visit(node.content);
+  }
+  fragments.forEach(visit);
+  const tables = [];
+  for (const bucket of buckets) {
+    const { name, entries } = bucket;
+    let marker = bucket.marker;
+    while (used.has(marker)) marker += '-';
+    const values = [];
+    const references = [];
+    let saved = 0;
+    for (const [value, hits] of entries) {
+      if (hits.length < 2) continue;
+      const reference = values.length.toString(36);
+      const encoded = JSON.stringify(value).replaceAll('<', '\u003c');
+      const serialized = value.replace(/[&" ]/g, c => ({ '&': '&amp;', '"': '&quot;', ' ': '&nbsp;' })[c]);
+      const gain = hits.length * Buffer.byteLength(name + serialized) -
+        hits.length * (marker.length + reference.length) - Buffer.byteLength(encoded) - 1;
+      if (gain <= 0) continue;
+      saved += gain; values.push(value); references.push({ hits, reference });
+    }
+    if (saved <= Buffer.byteLength(JSON.stringify({ name, marker, values: [] }))) continue;
+    tables.push({ name, marker, values });
+    for (const { hits, reference } of references) for (const attr of hits) {
+      attr.name = marker; attr.value = reference;
+    }
+  }
+  return tables;
+}
+
 export function compileSpecimens({ built, theme, inlineArt = false }) {
   const properties = new Set();
   const styleChunks = [], chunkMap = new Map();
   const styles = [], scopedStyles = new Map(), rawStyles = new Map();
   const templates = [], pending = [];
-  let finalized = false;
+  let finalized = false, attributes = [];
 
   function walk(node, visit, parent = null) {
     visit(node, parent);
@@ -213,13 +272,6 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
         walk(fragment, scopeInlineStyles);
       }
 
-      const widthStyle = frame.width ? `width:${frame.width}px;` : 'width:max-content;';
-      const heightStyle = frame.height ? `height:${frame.height}px;` : '';
-      const name = frame.name.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
-      const body = `<div data-adg-frame="${name}" style="${widthStyle}${heightStyle}">${serialize(fragment)}</div>`;
-      const content = framed ? body : `<review-document class="review-root" data-theme="${theme}"><review-body>${body}</review-body></review-document>`;
-      templates.push(`<template id="frame-${index}">${content}</template>`);
-
       const defaults = source.cssAfterTokens;
       // Drop only the backdrop appended by ADG. Authored element and stylesheet paint stays intact.
       const stylesheet = defaults && source.css.endsWith(defaults)
@@ -227,13 +279,23 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
         : source.css;
       descriptor.style = storeStyle(stylesheet, framed);
     }
+    attributes = internAttributes(pending.map(record => record.fragment));
+    for (const { index, frame, fragment, descriptor } of pending) {
+      const widthStyle = frame.width ? `width:${frame.width}px;` : 'width:max-content;';
+      const heightStyle = frame.height ? `height:${frame.height}px;` : '';
+      const name = frame.name.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+      const body = `<div data-adg-frame="${name}" style="${widthStyle}${heightStyle}">${serialize(fragment)}</div>`;
+      const content = descriptor.framed ? body : `<review-document class="review-root" data-theme="${theme}"><review-body>${body}</review-body></review-document>`;
+      templates.push(`<template id="frame-${index}">${content}</template>`);
+
+    }
   }
 
   return {
     compileFrame,
     assets: () => {
       finalize();
-      return { properties: [...properties], styleChunks, styles, templates };
+      return { properties: [...properties], styleChunks, styles, templates, attributes };
     },
   };
 }

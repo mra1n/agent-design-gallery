@@ -4,6 +4,7 @@ import { parseFragment } from 'parse5';
 import { resolveMotionToken } from './motion.mjs';
 
 const sheetCache = new WeakMap();
+const frameCache = new WeakMap();
 const governed =
   /^(?:-webkit-)?(?:transition|animation)(?:$|-(?:duration|delay|timing-function|property|name)$)|^--tw-(?:duration|ease)$/;
 function declarations(ast, emit, classes = []) {
@@ -58,11 +59,32 @@ function split(value, separator) {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
+function motionDeclarations(built, frame, skipKit) {
+  let frames = frameCache.get(built);
+  if (!frames) { frames = new WeakMap(); frameCache.set(built, frames); }
+  let variants = frames.get(frame);
+  if (!variants) { variants = new Map(); frames.set(frame, variants); }
+  if (variants.has(skipKit)) return variants.get(skipKit);
+  const rules = utilities(built), found = [];
+  function visit(node) {
+    const isKitNode = skipKit && node.attrs?.some(attr => attr.name === 'data-adg-kit');
+    if (!isKitNode) for (const { name, value } of node.attrs ?? []) {
+      if (name === 'class')
+        for (const cls of value.split(/\s+/)) for (const [prop, v] of rules.get(cls) ?? []) found.push([prop, v, cls, true]);
+      if (name === 'style' && /(?:transition|animat|--tw-(?:duration|ease))/i.test(value))
+        declarations(parse(value, { context: 'declarationList' }), (_, prop, v) => found.push([prop, v, 'style', false]));
+    }
+    for (const child of node.childNodes ?? []) visit(child);
+  }
+  visit(parseFragment(frame.html));
+  variants.set(skipKit, found);
+  return found;
+}
+
 export function sourceMotion(built, frame, tokens, theme, { skipKit = false } = {}) {
   // Most frames have no authored motion. Do not parse the large generated preflight for them.
   if (!/(?:animat|transition|duration|delay|ease|timing-function)/i.test(frame.html)) return [];
-  const rules = utilities(built),
-    messages = new Set();
+  const messages = new Set();
   function check(prop, value, origin, utility = false) {
     const finding = (reason) => messages.add(origin + ' (' + prop + ': ' + value + '): ' + reason);
     const name = prop.replace(/^-webkit-/, '');
@@ -91,16 +113,6 @@ export function sourceMotion(built, frame, tokens, theme, { skipKit = false } = 
       }
     }
   }
-  function visit(node) {
-    const isKitNode = skipKit && node.attrs?.some(attr => attr.name === 'data-adg-kit');
-    if (!isKitNode) for (const { name, value } of node.attrs ?? []) {
-      if (name === 'class')
-        for (const cls of value.split(/\s+/)) for (const [prop, v] of rules.get(cls) ?? []) check(prop, v, cls, true);
-      if (name === 'style' && /(?:transition|animat|--tw-(?:duration|ease))/i.test(value))
-        declarations(parse(value, { context: 'declarationList' }), (_, prop, v) => check(prop, v, 'style'));
-    }
-    for (const child of node.childNodes ?? []) visit(child);
-  }
-  visit(parseFragment(frame.html));
+  for (const declaration of motionDeclarations(built, frame, skipKit)) check(...declaration);
   return [...messages];
 }

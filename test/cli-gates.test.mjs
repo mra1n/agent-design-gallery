@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir, writeFile, rm, readFile, realpath, symlink, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, availableParallelism } from 'node:os';
 import { loadConfig } from '../src/toolkit/config.mjs';
 import { starterTokens } from '../src/toolkit/project.mjs';
 import { check, render } from '../src/toolkit/commands.mjs';
@@ -13,7 +13,8 @@ import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { diff } from '../src/toolkit/diff.mjs';
-import { pixelComparator } from '../src/toolkit/pixel-diff.mjs';
+import { launch } from '../src/toolkit/browser.mjs';
+import { imageDifference, pixelComparator } from '../src/toolkit/pixel-diff.mjs';
 import { resolveDiffPolicy } from '../src/toolkit/diff-policy.mjs';
 import { snapshotFindings, settlePart } from '../src/toolkit/part-snapshot.mjs';
 import { validateFrame } from '../src/toolkit/build.mjs';
@@ -105,6 +106,48 @@ test('check evaluation errors distinguish connected render failure from browser 
   }
 });
 
+test('Contract: pooled check publishes exact findings in file, frame and theme order', async t => {
+  const config = await project(t);
+  await put(config, 'a.tsx', diffSource('a'));
+  await put(config, 'b.tsx', diffSource('b'));
+  let contexts = 0, closes = 0, active = 0, peak = 0, release;
+  const complete = [];
+  const secondJob = new Promise(resolve => { release = resolve; });
+  const browser = {
+    isConnected: () => true,
+    close: async () => {},
+    async newContext() {
+      contexts++;
+      return { close: async () => { closes++; }, async newPage() {
+        let theme, frame;
+        return {
+          context: () => ({ browser: () => browser }),
+          viewportSize: () => ({ width: 10, height: 10 }),
+          emulateMedia: async ({ colorScheme }) => { theme = colorScheme; },
+          setViewportSize: async () => {},
+          setContent: async html => { frame = html.match(/data-adg-frame="([^"]+)"/)[1]; },
+          async evaluate(fn) {
+            if (fn.name !== 'inspectFrame') return { width: 10, height: 10 };
+            active++; peak = Math.max(peak, active);
+            const message = frame + '/' + theme;
+            if (message === 'a/light' && availableParallelism() > 1) await secondJob;
+            else release();
+            complete.push(message); active--;
+            return [{ code: 'FRAME_OVERFLOW', message, line: null, column: null }];
+          },
+        };
+      } };
+    },
+  };
+  const result = await check(config, [], { 'read-only': true }, () => {}, () => {}, { launchBrowser: async () => browser })
+    .catch(error => error);
+  assert.equal(result.code, 'CHECK_FAILED');
+  if (availableParallelism() > 1) { assert.ok(peak > 1); assert.notEqual(complete[0], 'a/light'); }
+  assert.deepEqual(result.data.findings.map(finding => finding.message), ['a/light', 'a/dark', 'b/light', 'b/dark']);
+  assert.equal(result.data.summary.evaluations, 4);
+  assert.equal(contexts, 1); assert.equal(closes, 1);
+});
+
 test('render failures advertise only completed files and preserve source/theme order', async t => {
   const config = await project(t); await put(config, 'a.tsx', source);
   const browser = browserDouble({failCapture:1});
@@ -182,6 +225,32 @@ test('exact pixels preserve channel changes, transparency, union dimensions and 
     assert.equal(result.pixels.classes.other.pixels, 1);
     assert.equal(result.pixels.classes.other.maxChannelDelta, 255);
   }
+});
+
+test('Contract: omitting a difference preserves pixels and avoids browser PNG encoding', async () => {
+  const compare = pixelComparator(), before = image(1, 1, [10, 20, 30, 255]), after = image(1, 1, [11, 20, 30, 255]);
+  assert.deepEqual(compare(before, after, null, null, false), { ...compare(before, after), difference: null });
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    const inputs = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
+      const paint = color => { context.fillStyle = color; context.fillRect(0, 0, 1, 1); return canvas.toDataURL(); };
+      const inputs = { before: paint('#123456'), after: paint('#654321') };
+      const encode = HTMLCanvasElement.prototype.toDataURL;
+      globalThis.adgEncodes = 0;
+      HTMLCanvasElement.prototype.toDataURL = function (...args) { globalThis.adgEncodes++; return encode.apply(this, args); };
+      return inputs;
+    });
+    const handle = await page.evaluateHandle(pixelComparator);
+    const full = await page.evaluate(imageDifference, { ...inputs, compare: handle });
+    const slim = await page.evaluate(imageDifference, { ...inputs, compare: handle, includeDifference: false });
+    assert.ok(full.png);
+    assert.deepEqual(slim, { ...full, png: null });
+    assert.equal(await page.evaluate(() => globalThis.adgEncodes), 1);
+  } finally { await browser.close(); }
 });
 
 test('structural classes conserve counts, apply precedence and strict limits, and reject unstable edges', () => {

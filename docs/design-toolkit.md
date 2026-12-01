@@ -758,7 +758,7 @@ A first argument that names a command runs it; any other argument is a directory
 
 - `skill` lists, locates or installs the bundled agent skills (`adg-setup`, `adg-design`) without needing a project config. Use `--target` for a standard user agent skills directory or `--dir` for a custom or project-local directory.
 - `init` creates `adg.config.mjs` requiring `>=0.5.0`, required tokens, production source directories, fixtures/art, editor configuration and ignore entries. A fresh library gets `components/example.tsx`, `modules/example.tsx`, `surfaces/example.tsx` and `fixtures/example.ts`: one runnable downward composition with frame name `default` in each source. Explicit source names are used in place of the defaults. Existing source libraries or an existing example fixture receive no demo assets. Authored files are preserved, generated declarations are refreshed, missing ignore entries are appended, and created/skipped files are listed. It creates no study or empty studies directory.
-- `check` checks import direction and the named sources' frames, or all sources. `check.strictLayers` and `check.lifecycle` opt in to same-layer and implementation lifecycle findings; `adg init` enables both. `--read-only` skips generated type declarations and HTML build files; it runs the same import and both-theme frame checks without changing consumer files.
+- `check` checks import direction and the named sources' frames, or all sources. `check.strictLayers` and `check.lifecycle` opt in to same-layer and implementation lifecycle findings; `adg init` enables both. `--read-only` skips generated type declarations and HTML build files; it runs the same import and both-theme frame checks without changing consumer files. Independent frame evaluations use up to eight pages in one Chromium context and publish findings in source, frame, and theme order.
 - `motion --coverage` runs a read-only adoption audit from the project root without rendering frames. It uses the [static motion inventory](#motion-tokens-and-patterns) to group unmapped implementation sites by file and match, and reports default roles used by active patterns or edges, unlabeled edges, and connected flows missing an anchor or declared ends. Declare an empty ends array for a flow where every state has an outgoing edge. Text lists every unscanned file and displays up to 32 other groups and 16 lines per match. Use `--json` for all locations and exclusion reasons. Exit 0 means clean, 1 means findings, and 2 means invalid configuration or an incomplete scan. See [Adopting motion](asset-rules.md#adopting-motion).
 - `render` writes `output/design/<path>/<frame>-light.png` and `-dark.png` at the given scale, for every frame or the one named.
 - `compare` compares one frame; its flags override the frame's `fixture` and `capture`.
@@ -978,6 +978,15 @@ the other theme. Exit 0 means `identical`/`structural`, exit 1 is completed `cha
 the consumer's normal approval process.
 
 ## Review handoff
+
+Review and Recent Changes share one Chromium instance across frame observation, comparison, and
+PNG sheet rendering. Hybrid live previews default to 1× ordinary capture and reuse pages for eligible
+pairs. A reliable matching observation skips pixel comparison. Other pairs capture from the loaded
+document when possible. `--scale=<n>` overrides the capture scale. Exact reviews, reviews retaining
+images, structural captures, and standalone diff default to 2× and use isolated capture pages.
+HTML and embed restore repeated class and embedded image attributes when mounting the offline
+preview, including before serializing any standalone iframe.
+
 
 ```sh
 adg review --base=<rev> --json

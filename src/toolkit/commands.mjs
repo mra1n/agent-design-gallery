@@ -12,7 +12,7 @@ import { openProjectIndex } from './project-index.mjs';
 import { buildSource } from './build.mjs';
 import { selectSources, relative, loadTokens, sourceDirectories, archFiles, featureFolderProblems, readGroups, listSources } from './project.mjs';
 import { importDirectionViolations, singleConsumerComponents, chapterWarnings } from './asset-rules.mjs';
-import { launch, loadFrame, browserTask } from './browser.mjs';
+import { launch, loadFrame, loadAnalysisFrame, browserTask, runBrowserJobs } from './browser.mjs';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { commandFailure, cleanup, emptySelection } from './results.mjs';
 import { loadImplementationMap, validateImplementationMap } from './implementation-map.mjs';
@@ -258,65 +258,120 @@ export async function check(config, args = [], options = {}, log = console.log, 
     }
     const workStarted = performance.now();
     const builtSources = new Map(), allBuilt = new Map(), failedSources = new Map();
-    for (const file of files) {
-      const architecture = file.endsWith('.mmd');
-      if (architecture) {
-        const side = file.replace(/\.mmd$/, '.md');
-        const metadata = arch.sidecar(existsSync(side) ? readFileSync(side, 'utf8') : '');
-        const validation = arch.inspectArch(readFileSync(file, 'utf8'), config.check?.archMaxEdges ?? 30).problems;
-        const sidecarProblems = [...metadata.problems, ...arch.ownerProblems(config, metadata)];
-        for (const problem of validation) add(problem, file);
-        for (const problem of sidecarProblems) add(problem, file, null, null, relative(config, side));
-        if (validation.length || sidecarProblems.length) continue;
-      }
-      let built;
-      try {
-        // Static architecture rejection is a completed rule evaluation and needs no browser.
-        if (session && !architecture) built = session.views[1].built.get(relative(config, file));
-        else if (session && !session.chosen.some(row => row.source === relative(config, file) && session.themes.some(theme => session.scheduled(row, theme)))) continue;
-        else if (planned.has(relative(config, file))) {
-          const outcome = planned.get(relative(config, file));
-          if (outcome.status === 'rejected') throw outcome.reason;
-          built = outcome.value;
+    const jobs = [];
+    let planningFailure;
+    try {
+      for (const file of files) {
+        const architecture = file.endsWith('.mmd');
+        if (architecture) {
+          const side = file.replace(/\.mmd$/, '.md');
+          const metadata = arch.sidecar(existsSync(side) ? readFileSync(side, 'utf8') : '');
+          const validation = arch.inspectArch(readFileSync(file, 'utf8'), config.check?.archMaxEdges ?? 30).problems;
+          const sidecarProblems = [...metadata.problems, ...arch.ownerProblems(config, metadata)];
+          if (validation.length || sidecarProblems.length) jobs.push({ publish() {
+            for (const problem of validation) add(problem, file);
+            for (const problem of sidecarProblems) add(problem, file, null, null, relative(config, side));
+          } });
+          if (validation.length || sidecarProblems.length) continue;
         }
-        else { browser ??= await launchBrowser(); built = await buildSource(config, file, { allowLegacy: false, write: session ? false : write, browser }); }
-      } catch (cause) {
-        const legacy = cause.errors?.find(item => item.detail?.code === 'LEGACY_SOURCE');
-        if (legacy) throw legacy.detail;
-        if (['PLAYWRIGHT_UNAVAILABLE', 'CHROMIUM_UNAVAILABLE', 'BROWSER_FAILED', 'LEGACY_SOURCE'].includes(cause.code)) throw cause;
-        failed(cause);
-        failedSources.set(relative(config, file), cause);
-        for (const message of cause.message.split('\n')) humanProblems.add(`${relative(config, file)}: ${architecture ? '' : '-: '}${message.replace(/\s+/g, ' ')}`);
-        continue;
-      }
-      data.summary.frames += built.frames.length;
-      allBuilt.set(relative(config, file), built);
-      for (const frame of built.frames) if (frame.proposed) data.proposed.push(proposedFrame(relative(config, file), frame));
-      if (mapping.present && !architecture) builtSources.set(relative(config, file), mappingFacts(built));
-      graph[path.relative(config.design, file).split(path.sep).join('/')] = { uses: built.imports };
-      for (const frame of built.frames) for (const theme of session?.themes ?? ['light', 'dark']) {
-        if (session && options.frame && frame.name !== options.frame) continue;
-        const lintMotion = !session || session.assessments.get(JSON.stringify([relative(config,file),frame.name,theme]))?.candidate ||
-          session.views[0].config.check?.strictMotion !== config.check?.strictMotion || !session.views[0].tokenBytes.equals(session.views[1].tokenBytes);
-        if (!architecture && lintMotion) for (const message of sourceMotion(built,frame,tokens,theme,{skipKit:!!config.kit})) {
-          const key=JSON.stringify([file,frame.name,message]);
-          if(cssFindings.has(key))cssFindings.get(key).theme=null;
-          else cssFindings.set(key,{code:'MOTION_SOURCE_CSS',source:relative(config,file),frame:frame.name,theme,message,line:null,column:null,warning:!config.check?.strictMotion});
-        }
-        if (session && !session.scheduled({ source: relative(config, file), frame: frame.name }, theme)) continue;
-        browser ??= await launchBrowser();
+        let built;
         try {
-          page ??= await browserTask(browser, () => browser.newPage());
-          await loadFrame(page, frame, theme);
-          const findings = await browserTask(browser, () => page.evaluate(architecture ? arch.inspectArchLabels : inspectFrame, architecture ? undefined : (config.kit ? { tokenNames: [...tokens.light.keys()], kit: true } : [...tokens.light.keys()])));
-          for (const finding of findings) add(finding, file, frame.name, theme);
-          data.summary.evaluations++;
+          // Static architecture rejection is a completed rule evaluation and needs no browser.
+          if (session && !architecture) built = session.views[1].built.get(relative(config, file));
+          else if (session && !session.chosen.some(row => row.source === relative(config, file) && session.themes.some(theme => session.scheduled(row, theme)))) continue;
+          else if (planned.has(relative(config, file))) {
+            const outcome = planned.get(relative(config, file));
+            if (outcome.status === 'rejected') throw outcome.reason;
+            built = outcome.value;
+          }
+          else { browser ??= await launchBrowser(); built = await buildSource(config, file, { allowLegacy: false, write: session ? false : write, browser }); }
         } catch (cause) {
-          failed(cause);
-          humanProblems.add(`${relative(config, file)}: ${frame.name}: ${theme}: ${cause.message.replace(/\s+/g, ' ')}`);
+          const legacy = cause.errors?.find(item => item.detail?.code === 'LEGACY_SOURCE');
+          if (legacy) throw legacy.detail;
+          if (['PLAYWRIGHT_UNAVAILABLE', 'CHROMIUM_UNAVAILABLE', 'BROWSER_FAILED', 'LEGACY_SOURCE'].includes(cause.code)) throw cause;
+          failedSources.set(relative(config, file), cause);
+          jobs.push({ publish() {
+            failed(cause);
+            for (const message of cause.message.split('\n')) humanProblems.add(`${relative(config, file)}: ${architecture ? '' : '-: '}${message.replace(/\s+/g, ' ')}`);
+          } });
+          continue;
+        }
+        data.summary.frames += built.frames.length;
+        allBuilt.set(relative(config, file), built);
+        for (const frame of built.frames) if (frame.proposed) data.proposed.push(proposedFrame(relative(config, file), frame));
+        if (mapping.present && !architecture) builtSources.set(relative(config, file), mappingFacts(built));
+        graph[path.relative(config.design, file).split(path.sep).join('/')] = { uses: built.imports };
+        for (const frame of built.frames) for (const theme of session?.themes ?? ['light', 'dark']) {
+          if (session && options.frame && frame.name !== options.frame) continue;
+          const lintMotion = !session || session.assessments.get(JSON.stringify([relative(config,file),frame.name,theme]))?.candidate ||
+            session.views[0].config.check?.strictMotion !== config.check?.strictMotion || !session.views[0].tokenBytes.equals(session.views[1].tokenBytes);
+          if (!architecture && lintMotion) for (const message of sourceMotion(built,frame,tokens,theme,{skipKit:!!config.kit})) {
+            const key=JSON.stringify([file,frame.name,message]);
+            if(cssFindings.has(key))cssFindings.get(key).theme=null;
+            else cssFindings.set(key,{code:'MOTION_SOURCE_CSS',source:relative(config,file),frame:frame.name,theme,message,line:null,column:null,warning:!config.check?.strictMotion});
+          }
+          if (session && !session.scheduled({ source: relative(config, file), frame: frame.name }, theme)) continue;
+          const reusable = !architecture && built.proofInputs?.some(item => item.frame === frame.name && !item.reasons.length);
+          jobs.push({ file, frame, theme, architecture, reusable });
         }
       }
+    } catch (error) { planningFailure = error; }
+
+    if (jobs.length) {
+      const tokenNames = tokens ? [...tokens.light.keys()] : [];
+      const tokenInput = config.kit ? { tokenNames, kit: true } : tokenNames;
+      const pages = [];
+      const needsBrowser = jobs.some(job => !job.publish);
+      let frameContext;
+      if (needsBrowser) {
+        try { browser ??= await launchBrowser(); }
+        catch (error) { planningFailure ??= error; }
+      }
+      const concurrency = Math.min(8, availableParallelism());
+      const groups = [];
+      for (const job of jobs) {
+        const last = groups.at(-1);
+        // Keep available pages busy on small selections. On a large audit a
+        // script-free frame's dark pass can reuse the loaded light document.
+        if (jobs.length > concurrency * 2 && job.reusable && last?.length === 1 && last[0].frame === job.frame)
+          last.push(job);
+        else groups.push([job]);
+      }
+      const evaluate = async ({ frame, theme, architecture, publish }, worker, reuseDocument) => {
+        if (publish || !browser) return;
+        const shared = typeof browser.newContext === 'function';
+        if (shared) frameContext ??= browserTask(browser, () => browser.newContext());
+        const target = pages[worker] ??= await browserTask(browser,
+          async () => shared ? (await frameContext).newPage() : browser.newPage());
+        if (shared) await loadAnalysisFrame(target, frame, theme, { reuseDocument });
+        else await loadFrame(target, frame, theme);
+        return browserTask(browser, () => target.evaluate(architecture ? arch.inspectArchLabels : inspectFrame,
+          architecture ? undefined : tokenInput));
+      };
+      try {
+        await runBrowserJobs(groups, concurrency, async (group, worker) => {
+          const results = [];
+          for (const [index, job] of group.entries()) {
+            try { results.push({ value: await evaluate(job, worker, index > 0 && !results[0].error) }); }
+            catch (error) { results.push({ error }); }
+          }
+          return results;
+        }, (group, { value: results }) => {
+          for (const [index, job] of group.entries()) {
+            if (job.publish) { job.publish(); continue; }
+            const { file, frame, theme } = job, { value, error } = results[index];
+            if (error) {
+              failed(error);
+              humanProblems.add(`${relative(config, file)}: ${frame.name}: ${theme}: ${error.message.replace(/\s+/g, ' ')}`);
+            } else if (value) {
+              for (const finding of value) add(finding, file, frame.name, theme);
+              data.summary.evaluations++;
+            }
+          }
+        });
+      } finally { await cleanup(async () => (await frameContext?.catch(() => null))?.close(), planningFailure ?? primary); }
     }
+    if (planningFailure) throw planningFailure;
     for(const finding of cssFindings.values())emit(finding);
     let validatedMap = null;
     if (mapping.present) {

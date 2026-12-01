@@ -26,11 +26,11 @@ export function pixelComparator() {
     }
     return false;
   };
-  return (before, after, evidence = null, isolated = null) => {
+  return (before, after, evidence = null, isolated = null, includeDifference = true) => {
     const width = Math.max(before?.width ?? 0, after?.width ?? 0);
     const height = Math.max(before?.height ?? 0, after?.height ?? 0);
-    const difference = new Uint8ClampedArray(width * height * 4);
-    const bleed = isolated ? new Uint8ClampedArray(width * height * 4) : null;
+    const difference = includeDifference ? new Uint8ClampedArray(width * height * 4) : null;
+    const bleed = isolated && includeDifference ? new Uint8ClampedArray(width * height * 4) : null;
     const classes = Object.fromEntries(['imperceptible', 'antialiasing', 'boundary_bleed', 'bitmap_resampling', 'other'].map(name => [name, { pixels: 0, ratio: 0, maxChannelDelta: 0, withinThreshold: true }]));
     const palette = { imperceptible: [100, 116, 139], antialiasing: [245, 158, 11], boundary_bleed: [14, 165, 233], bitmap_resampling: [168, 85, 247], other: [255, 0, 255] };
     const raster = new Set(evidence?.rasterMask ?? []), policy = evidence?.thresholds;
@@ -65,7 +65,7 @@ export function pixelComparator() {
         else if (delta <= policy.antialiasing.maxChannelDelta && evidence.edgeBoxes.some(box => x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height) && antialias(before, after, x, y, old, current, policy.imperceptible.maxChannelDelta)) name = 'antialiasing';
       }
       const stat = classes[name]; stat.pixels++; stat.maxChannelDelta = Math.max(stat.maxChannelDelta, delta);
-      difference.set(palette[name], offset); difference[offset + 3] = 255;
+      if (difference) { difference.set(palette[name], offset); difference[offset + 3] = 255; }
       if (bleed && name === 'boundary_bleed') { bleed.set([255, 255, 255, 255], offset); }
     }
     const areaPixels = width * height;
@@ -79,7 +79,7 @@ export function pixelComparator() {
   };
 }
 
-export async function imageDifference({ before, after, compare, crop = null, isolated = null, evidence = null }) {
+export async function imageDifference({ before, after, compare, crop = null, isolated = null, evidence = null, includeDifference = true, includeBeforeCrop = includeDifference }) {
   const read = async (source, clip = null) => {
     if (source === null) return null;
     const image = new Image(); image.src = source;
@@ -91,13 +91,13 @@ export async function imageDifference({ before, after, compare, crop = null, iso
     return clip ? context.getImageData(clip.x, clip.y, clip.width, clip.height) : context.getImageData(0, 0, canvas.width, canvas.height);
   };
   const first = await read(before, crop), second = await read(after), alone = await read(isolated, crop);
-  const result = compare(first, second, evidence, alone);
+  const result = compare(first, second, evidence, alone, includeDifference);
   const encode = image => {
     const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
     canvas.getContext('2d').putImageData(image, 0, 0);
     return canvas.toDataURL('image/png').split(',')[1];
   };
-  return { pixels: result.pixels, png: encode(new ImageData(result.difference, result.width, result.height)),
-    beforePng: crop && encode(first), isolatedPng: alone && encode(alone),
+  return { pixels: result.pixels, png: result.difference && encode(new ImageData(result.difference, result.width, result.height)),
+    beforePng: crop && includeBeforeCrop && encode(first), isolatedPng: alone && includeDifference && encode(alone),
     bleedPng: result.bleed && encode(new ImageData(result.bleed, result.width, result.height)), needsIsolation: result.needsIsolation };
 }

@@ -270,6 +270,21 @@ assumptions. A proof is not a persisted visual receipt or a completed check. Rep
 metadata and literal work counts; all-proven diff can have no captures, while selective check remains
 partial for skipped evaluations.
 
+## Browser work and review payloads
+
+Review owns one Chromium instance through the optional PNG sheet. Hybrid live-only review
+compares and captures eligible ordinary pairs on pooled pages at 1× by default. A changed
+reliable observation can reuse the current document and reload only the uncaptured base.
+Difference-free formats skip difference RGBA allocation and PNG encoding inside Chromium.
+Work-stealing dispatch keeps up to eight pair jobs active and publishes results in stable order.
+
+Full and impacted checks use up to eight pages for independent frame/theme evaluations.
+Compare exact finding objects and the evaluation count against the serial baseline. For
+review, compare the changed and direct counts, preview count, structural matches, pixel
+comparisons and raw UTF-8 bytes. Mount the artifact offline in Chromium and compare hydrated
+HTML and SVG attributes with decoded template values. Large review timings separate browser
+`workMs` from the Git and build phases.
+
 ## Retain evidence and close resources
 
 Pass explicit destinations in `run_dir` to the measurement tools. Save push-gate logs, timing medians,

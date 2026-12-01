@@ -945,8 +945,8 @@ are counted without listing. `renderRows` counts proposed frame/theme work, not 
 renderRows + provenRows + unassessedRows equals expectedRows. Direct/transitive counts can overlap.
 A working-tree sha is observed HEAD, not uncommitted input identity.
 
-Git queries freshly build and execute every TSX entry at both endpoints through the shared build
-pool, once per operation. Transform caches can be reused; executed source payloads cannot.
+Git queries materialize both TSX inventories through the shared build pool and reuse deterministic
+payloads after validating their input closures. Dynamic and opaque entries execute on each endpoint.
 Compare canonical document/metadata/policy bytes directly. The document is exactly the builder's
 per-theme document with its own token block replaced by reachable theme-local declarations or
 absence; full_sheet mode retains the complete raw sheet. Parent/dimensions and resolved capture

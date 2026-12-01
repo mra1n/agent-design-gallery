@@ -33,3 +33,67 @@ export async function browserTask(browser, work) {
     throw new CliError(browser?.isConnected() === false ? 'BROWSER_FAILED' : 'RENDER_FAILED', error.message, { cause: error });
   }
 }
+
+/** Each worker owns its reusable resource. Results publish in input order. */
+export async function runBrowserJobs(jobs, concurrency, work, commit, { stopOnError = false } = {}) {
+  const ready = new Map();
+  let next = 0, publish = 0, stopped = false;
+  const failures = [];
+  let publicationFailure;
+  await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, async (_, worker) => {
+    while (!stopped && next < jobs.length) {
+      const index = next++;
+      let result;
+      try { result = { value: await work(jobs[index], worker) }; }
+      catch (error) {
+        result = { error };
+        if (stopOnError) stopped = true;
+      }
+      ready.set(index, result);
+      while (ready.has(publish)) {
+        const settled = ready.get(publish);
+        ready.delete(publish);
+        const position = publish++;
+        if (settled.error) failures.push(settled.error);
+        // Publication is synchronous so another worker cannot reorder it.
+        if (!publicationFailure) try { commit?.(jobs[position], settled); }
+        catch (error) { publicationFailure = error; stopped = true; }
+      }
+    }
+  }));
+  if (publicationFailure) throw publicationFailure;
+  return failures;
+}
+
+const analysisThemes = new WeakMap();
+
+/** Load the same analysis document as loadFrame with fewer browser crossings. */
+export async function loadAnalysisFrame(page, frame, theme, { reuseDocument = false } = {}) {
+  return browserTask(page.context().browser(), async () => {
+    const viewport = async (width, height) => {
+      const current = page.viewportSize();
+      if (current?.width !== width || current?.height !== height) await page.setViewportSize({ width, height });
+    };
+    const media = async () => {
+      if (analysisThemes.get(page) !== theme) {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        analysisThemes.set(page, theme);
+      }
+    };
+    await Promise.all([media(), viewport(Math.ceil(frame.width ?? 1600), Math.ceil(frame.height ?? 1200))]);
+    const finish = async theme => {
+      const host = document.querySelector('[data-adg-frame]');
+      if (theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        // Discover fonts introduced by the second theme before waiting for them.
+        host?.getBoundingClientRect();
+      }
+      await document.fonts.ready;
+      return host?.getClientRects().length ? host.getBoundingClientRect().toJSON() : null;
+    };
+    if (!reuseDocument) await page.setContent(frame.document(theme));
+    const box = await page.evaluate(finish, reuseDocument ? theme : undefined);
+    if (!box) throw new Error('Frame has no visible bounds.');
+    await viewport(Math.max(1, Math.ceil(box.width)), Math.max(1, Math.ceil(box.height)));
+  });
+}

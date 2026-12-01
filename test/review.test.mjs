@@ -322,12 +322,15 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
     @font-face { font-family: "ADG Review Probe"; src: url(data:font/woff2;base64,${font}); }
     .font-probe { display: inline-block; font: 20px "ADG Review Probe", sans-serif; color: rgb(42, 43, 44); }
   `;
+  const htmlClass = 'font-probe  review-probe-html-class  review-probe-html-class';
+  const svgClass = 'review-probe-svg-class  review-probe-svg-class';
+  const probeMarkup = `<span class={${JSON.stringify(htmlClass)}}>AA</span><svg class={${JSON.stringify(svgClass)}} width="0" height="0"/>`;
   await write('design/art/font.css', css(fonts[0]));
   await write('design/components/card.tsx', `
     import { Frame } from 'adg';
     import sheet from '../art/font.css?url';
     export default () => ['one', 'two'].map(name => <Frame name={name} width={100} height={50}>
-      <div><link rel="stylesheet" href={sheet}/><span class="font-probe">AA</span></div>
+      <div><link rel="stylesheet" href={sheet}/>${probeMarkup}</div>
     </Frame>);
   `);
   const git = (...args) => execFileSync('git', ['-C', project, ...args]);
@@ -344,6 +347,7 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
   assert.equal(data.counts.changed, 2);
   const document = await readFile(data.path, 'utf8');
   for (const font of fonts) assert.equal(document.split(font).length, 2, 'Store each font once across multiple frames');
+  assert.match(document, /data-rc=/);
   assert.match(document, /style-src 'unsafe-inline'; img-src data:; font-src data:;/);
 
   const browser = await launch();
@@ -364,6 +368,10 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
           color: doc.defaultView.getComputedStyle(element).color, faces: faces.map(face => face.status) };
       });
       assert.deepEqual(observed, { width, color: 'rgb(42, 43, 44)', faces: ['loaded'] });
+      const frame = card.frameLocator('[data-side="' + side + '"] iframe');
+      assert.equal(await text.getAttribute('class'), htmlClass);
+      assert.equal(await frame.locator('svg').getAttribute('class'), svgClass);
+      assert.equal(await frame.locator('[data-rc]').count(), 0);
     }
     assert.deepEqual(network, []);
     assert.deepEqual(errors, []);
@@ -375,7 +383,7 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
       import { Frame } from 'adg';
       import sheet from '../art/font.css?url';
       export default () => ['one', 'two'].map(name => <Frame name={name} width={100} height={50}>
-        <div style={{ background: '#112233' }}><link rel="stylesheet" href={sheet}/><span class="font-probe">AA</span></div>
+        <div style={{ background: '#112233' }}><link rel="stylesheet" href={sheet}/>${probeMarkup}</div>
       </Frame>);
     `);
     for (const [label, extraArgs] of [
@@ -389,6 +397,7 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
       const shared = JSON.parse(out).data;
       const sharedDoc = await readFile(shared.path, 'utf8');
       assert.equal(sharedDoc.split(fonts[0]).length, 2, `${label}: store shared font once`);
+      assert.match(sharedDoc, /data-rc=/);
       assert.doesNotMatch(sharedDoc, /"framed":true/, `${label}: avoid iframe isolation when fonts match`);
       await page.goto(pathToFileURL(shared.path).href);
       const probe = label === 'html'
@@ -396,6 +405,11 @@ test('contract: standalone review embeds artwork styles and isolates revision-lo
         : page.locator('[data-embed-card] .curtain-layer[data-side="after"] .specimen .font-probe').first();
       await probe.waitFor();
       assert.equal(await page.locator('iframe').count(), 0, `${label}: zero nested iframes`);
+      assert.equal(await probe.getAttribute('class'), htmlClass);
+      assert.deepEqual(await probe.evaluate(el => {
+        const specimen = el.getRootNode();
+        return [specimen.querySelector('svg').getAttribute('class'), specimen.querySelectorAll('[data-rc]').length];
+      }), [svgClass, 0]);
       const observed = await probe.evaluate(async element => {
         const faces = await document.fonts.load('20px "ADG Review Probe"', element.textContent);
         return { width: element.getBoundingClientRect().width,

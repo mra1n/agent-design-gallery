@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { restoreSpecimenAttributes } from './review-specimens.mjs';
 import { renderCaptureExemptions } from './capture-exemptions.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -22,7 +23,7 @@ function originHtml(origin) {
   return origin.href ? `<a class="origin" href="${escape(origin.href)}" target="_blank" rel="noopener" title="${title} · Open in ADG">${content}</a>` : `<span class="origin" title="${title}">${content}</span>`;
 }
 
-export function reviewDocument(report, { properties, styleChunks, styles, templates }) {
+export function reviewDocument(report, { properties, styleChunks, styles, templates, attributes = [] }) {
   const { title, theme, base, head, cards, counts, groups, removed, moved, failures, unpreviewed = [] } = report;
   const byKey = new Map(cards.map(card => [key(card), card]));
   const added = cards.filter(card => card.status === 'added');
@@ -42,11 +43,11 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
     { id: 'moved', title: 'Moved', count: counts.moved, html: () => namesHtml(moved.map(({ before, after }) =>
       `${originHtml(before)}<span aria-hidden="true">→</span>${originHtml(after)}`)) },
   ].filter(section => section.count > 0);
-  const script = `(${mountPreviews.toString()})();`;
+  const script = `(${mountPreviews.toString()})(${restoreSpecimenAttributes.toString()});`;
   const hash = createHash('sha256').update(script).digest('base64');
   const framed = cards.some(card => card.before?.framed || card.after?.framed);
   const framesPolicy = framed ? 'frame-src about:; ' : '';
-  const metadata = safeJson(cards.map(({ before, after, difference }) => ({ before, after, difference: Boolean(difference) })));
+  const metadata = safeJson({ cards: cards.map(({ before, after, difference }) => ({ before, after, difference: Boolean(difference) })), attributes });
   return `<!doctype html>
 <html lang="en" data-theme="${theme}">
 <head>
@@ -143,8 +144,8 @@ function inheritedHtml(group, index, byKey) {
   </section>`;
 }
 
-function mountPreviews() {
-  const data = JSON.parse(document.getElementById('review-data').textContent);
+function mountPreviews(restore) {
+  const { cards: data, attributes } = JSON.parse(document.getElementById('review-data').textContent);
   const { chunks: styleChunks, specs: styleSpecs } = JSON.parse(document.getElementById('review-styles').textContent);
   const cards = [...document.querySelectorAll('[data-card]')];
   const cssCache = new Map();
@@ -213,7 +214,9 @@ function mountPreviews() {
     host.style.height = height + 'px';
     const body = document.getElementById('frame-' + preview.template);
     if (preview.framed) {
-      framedSpecimen(host, preview, body.cloneNode(true));
+      const clone = body.cloneNode(true);
+      restore(clone.content, attributes);
+      framedSpecimen(host, preview, clone);
       return host;
     }
     for (const [unit, value] of Object.entries({ vw: width, vh: height, vmin: Math.min(width, height), vmax: Math.max(width, height) })) {
@@ -221,7 +224,7 @@ function mountPreviews() {
     }
     const root = host.attachShadow({ mode: 'open' });
     root.adoptedStyleSheets = [getSheet(preview.style, true), ...(preview.extraStyles ?? []).map(i => getSheet(i))];
-    root.append(body.content.cloneNode(true));
+    root.append(restore(body.content.cloneNode(true), attributes));
     return host;
   }
 

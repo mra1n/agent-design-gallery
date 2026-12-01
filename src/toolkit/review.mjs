@@ -2,12 +2,13 @@ import { liveDependencies } from './input-generation.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
 import path from 'node:path';
+import { perfSpan } from '../perf.mjs';
 import { CliError } from '../cli-output.mjs';
 import { hubProjectLocation, hubReviewURL } from '../hub/project-link.mjs';
 import { previewTarget, previewURL } from '../link.mjs';
-import { launch, loadFrame } from './browser.mjs';
+import { launch } from './browser.mjs';
+import { cleanup } from './results.mjs';
 import { diff } from './diff.mjs';
 import { installFramePrimitives } from './frame-primitives.mjs';
 import { impactRowKey, withImpacted } from './impact-selection.mjs';
@@ -47,44 +48,27 @@ function sourceLocator(config, viewer) {
   };
 }
 
-async function observeUnchanged(session, theme) {
-  const key = row => impactRowKey(row, theme);
-  const candidates = session.chosen.filter(row => row.status === 'matched' && session.scheduled(row, theme) &&
-    row.source.endsWith('.tsx') && !session.assessments.get(key(row))?.unassessedReasons?.length);
-  const skipped = new Set();
-  if (!candidates.length) return skipped;
-  const browser = await launch();
-  try {
-    const parents = new Set(session.chosen.filter(row => row.status === 'added' && row.after.parent).map(row => key(row.after.parent)));
-    const prepared = await session.diffInputs.buildFrames({ browser, deferParts: true });
-    const eligible = new Set(candidates.map(key));
-    const frames = prepared.frames.filter(row => eligible.has(key(row)) && !parents.has(key(row)));
-    const context = await browser.newContext({ deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'UTC' });
-    const pages = await Promise.all(Array.from({ length: Math.min(4, availableParallelism(), frames.length) }, () => context.newPage()));
-    let index = 0;
-    await Promise.all(pages.map(async page => {
-      async function read(frame) {
-        await loadFrame(page, frame, theme);
-        await page.evaluate(installFramePrimitives);
-        return page.evaluate(observeFrame);
-      }
-      while (index < frames.length) {
-        const row = frames[index++];
-        try {
-          const before = await read(row.before);
-          if (before.uncertain.length) continue;
-          const after = await read(row.after);
-          if (!after.uncertain.length && JSON.stringify(before) === JSON.stringify(after)) skipped.add(key(row));
-        } catch (error) {
-          if (!browser.isConnected()) throw error;
-          // Unobserved frames remain eligible for pixel comparison.
-        }
-      }
-    }));
-    return skipped;
-  } finally {
-    await browser.close();
-  }
+function observeUnchanged(session) {
+  return (row, theme) => {
+    if (row.status !== 'matched' || row.previousSource || row.support || !row.source.endsWith('.tsx') ||
+        !session.scheduled(row, theme) || session.assessments.get(impactRowKey(row, theme))?.unassessedReasons?.length) return null;
+    return async page => {
+      await page.evaluate(installFramePrimitives);
+      return page.evaluate(observeFrame);
+    };
+  };
+}
+
+async function withReviewBrowser(launchBrowser, work) {
+  let browser, failure;
+  const sharedBrowser = () => browser ??= (async () => {
+    const end = perfSpan('review-browser');
+    try { return await launchBrowser(); }
+    finally { end?.(); }
+  })();
+  try { return await work(sharedBrowser); }
+  catch (error) { failure = error; throw error; }
+  finally { await cleanup(async () => (await browser?.catch(() => null))?.close(), failure); }
 }
 
 const maxEmbedCards = 8;
@@ -160,7 +144,11 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
 }
 
 /** Generate a standalone, single-theme review without starting a viewer. */
-export async function review(config, values, { log = console.log, stateDirectory } = {}) {
+export function review(config, values, { log = console.log, stateDirectory, launchBrowser = launch } = {}) {
+  return withReviewBrowser(launchBrowser, sharedBrowser => runReview(config, values, { log, stateDirectory, sharedBrowser }));
+}
+
+async function runReview(config, values, { log, stateDirectory, sharedBrowser }) {
   const started = performance.now();
   const format = values.format ?? 'html';
   const target = format === 'embed' ? (values.target ?? 'antigravity') : undefined;
@@ -178,25 +166,19 @@ export async function review(config, values, { log = console.log, stateDirectory
     localUrl = hubReviewURL(location, destination, config.output);
   }
   const omitDifference = Boolean(values['no-difference']);
-  const options = { base: values.base, theme, impacted: true, json: true, 'state-dir': stateDirectory };
-  let model, built, skipped, baseConfig;
+  const livePreview = !values.exact && (format === 'embed' || (format === 'html' && omitDifference));
+  const options = { base: values.base, theme, impacted: true, json: true, 'state-dir': stateDirectory,
+    scale: values.scale ?? (livePreview ? 1 : 2), partScale: values.scale ?? 2, confirmRounding: livePreview && values.scale === undefined };
+  let model, built, baseConfig;
   const { data, warnings } = await withImpacted(config, [], options, 'diff', async session => {
-    skipped = values.exact ? new Set() : await observeUnchanged(session, theme);
-    const scheduled = session.scheduled;
-    if (htmlLike) {
-      const buildFrames = session.diffInputs.buildFrames;
-      session.diffInputs.buildFrames = async options => (built = await buildFrames(options));
-    }
     baseConfig = session.diffInputs.before.config;
-    session.scheduled = (row, theme) => scheduled(row, theme) && !skipped.has(impactRowKey(row, theme));
     let result;
     try {
-      result = await diff(config, [], options, { session, reviewFormat: format, omitDifference, onReview: value => { model = value; } });
+      result = await diff(config, [], options, { session, sharedBrowser, reviewFormat: format, omitDifference, livePreview,
+        observe: values.exact ? null : observeUnchanged(session), onBuilt: value => { built = value; }, onReview: value => { model = value; } });
     } catch (error) {
       if (error.code !== 'DIFF_FAILED' && !error.partialSourceFailures) throw error;
       result = { data: error.data, warnings: error.warnings };
-    } finally {
-      session.scheduled = scheduled;
     }
     const current = session.views[1];
     if (current.map.captureExemptions?.length) {
@@ -216,13 +198,9 @@ export async function review(config, values, { log = console.log, stateDirectory
   let bytes, unpreviewed = null;
   try {
     if (format === 'png') {
-      const browser = await launch();
-      try {
-        const designDirs = { before: relative(baseConfig, baseConfig.design), after: relative(config, config.design) };
-        await renderReviewSheet(browser, model, theme, temporary, data.comparisons, designDirs);
-      } finally {
-        await browser.close();
-      }
+      const browser = await sharedBrowser();
+      const designDirs = { before: relative(baseConfig, baseConfig.design), after: relative(config, config.design) };
+      await renderReviewSheet(browser, model, theme, temporary, data.comparisons, designDirs);
     } else {
       const html = buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference,
         values['max-frames'] === undefined ? defaultHtmlCards : Number(values['max-frames']));
@@ -235,7 +213,7 @@ export async function review(config, values, { log = console.log, stateDirectory
     await rm(temporary, { force: true });
   }
   const result = { path: destination, ...(localUrl ? { localUrl } : {}), format, ...(target ? { target } : {}), base: model.base, current: model.current, theme, counts: model.counts, groups: data.review.groups,
-    mode: values.exact ? 'exact' : 'hybrid', structureMatches: skipped.size, pixelComparisons: data.summary.comparisons,
+    mode: values.exact ? 'exact' : 'hybrid', structureMatches: data.structureMatches ?? 0, pixelComparisons: data.summary.comparisons,
     complete: model.complete, failures: model.failures, bytes, timings: { ...data.impact?.timings, workMs: data.timings?.workMs }, ...(unpreviewed !== null ? { unpreviewed } : {}), generationMs: performance.now() - started };
   if (model.captureExemptions?.length) {
     result.captureExemptions = model.captureExemptions;
@@ -250,24 +228,23 @@ export async function review(config, values, { log = console.log, stateDirectory
 }
 
 // Project the same two-theme visual verdicts into rows before generating any report or image assets.
-export async function reviewFrameChanges(config, options) {
-  const values = { ...options, theme: 'both', impacted: true, json: true };
+export function reviewFrameChanges(config, options, { launchBrowser = launch } = {}) {
+  return withReviewBrowser(launchBrowser, sharedBrowser => runFrameChanges(config, options, sharedBrowser));
+}
+
+async function runFrameChanges(config, options, sharedBrowser) {
+  const values = { ...options, theme: 'both', impacted: true, json: true,
+    scale: options.scale ?? (options.exact ? 2 : 1), partScale: options.scale ?? 2, confirmRounding: !options.exact && options.scale === undefined };
   let model;
   let dependencies;
   options.onProgress?.({phase:'Resolving frame inputs'});
   const { data } = await withImpacted(config, [], values, 'diff', async session => {
-    const scheduled = session.scheduled;
-    const skipped = new Set();
-    for (const theme of session.themes) {
-      options.onProgress?.({phase:'Inspecting '+theme+' frames'});
-      for (const key of await observeUnchanged(session, theme)) skipped.add(key);
-    }
     options.onProgress?.({phase:'Comparing frame images'});
-    session.scheduled = (row, theme) => scheduled(row, theme) && !skipped.has(impactRowKey(row, theme));
     dependencies = await liveDependencies(session.views,options.temporaryDirectory);
     try {
       return await diff(session.diffInputs.after.config, [], values, {
-        session, reviewFormat: 'rows', onReview: value => { model = value; }
+        session, sharedBrowser, reviewFormat: 'rows', livePreview: !options.exact,
+        observe: options.exact ? null : observeUnchanged(session), onReview: value => { model = value; }
       });
     } catch (error) {
       if (error.code !== 'DIFF_FAILED' && !error.partialSourceFailures) throw error;

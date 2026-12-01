@@ -1,3 +1,4 @@
+import { restoreSpecimenAttributes } from './review-specimens.mjs';
 import { readFileSync } from 'node:fs';
 import { escape } from './html.mjs';
 import { Icon } from './runtime.mjs';
@@ -49,12 +50,12 @@ function cardHtml(card, index, codex) {
   </article>`;
 }
 
-export function reviewEmbedDocument(report, { properties, styleChunks, styles, templates }, target = 'antigravity') {
+export function reviewEmbedDocument(report, { properties, styleChunks, styles, templates, attributes = [] }, target = 'antigravity') {
   const { title, theme, base, head, cards, failures } = report;
   const codex = target === 'codex';
   const changed = cards.some(card => card.before);
   const payload = {
-    title, base, head,
+    title, base, head, attributes,
     cards: cards.map(({ source, frame, origin, before, after, proposed }) => ({ source, frame, origin, before, after, proposed })),
   };
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
@@ -107,7 +108,7 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
   <script id="embed-data" type="application/json">${safeJson(payload)}</script>
   <script id="embed-styles" type="application/json">${stylesPayload}</script>
   ${templates.join('\n')}
-  <script>(${mountEmbed.toString()})();</script>
+  <script>(${mountEmbed.toString()})(${restoreSpecimenAttributes.toString()});</script>
 </div>`;
   if (codex) return fragment + '\n';
   return `<!doctype html>
@@ -124,7 +125,7 @@ ${fragment}
 </html>\n`;
 }
 
-function mountEmbed() {
+function mountEmbed(restore) {
   const root = document.getElementById('embed-root');
   const data = JSON.parse(root.querySelector('#embed-data').textContent);
   const { chunks: styleChunks, specs: styleSpecs } = JSON.parse(root.querySelector('#embed-styles').textContent);
@@ -174,7 +175,7 @@ function mountEmbed() {
     }
     const shadow = specimen.attachShadow({ mode: 'open' });
     shadow.adoptedStyleSheets = [getSheet(preview.style, true), ...(preview.extraStyles ?? []).map(i => getSheet(i))];
-    shadow.append(root.querySelector('#frame-' + preview.template).content.cloneNode(true));
+    shadow.append(restore(root.querySelector('#frame-' + preview.template).content.cloneNode(true), data.attributes));
     return specimen;
   }
 

@@ -265,12 +265,14 @@ limits. The working tree remains the current input throughout the command.
    executes its declared frames and compiles shared CSS, but only selected frames
    and explicit support parents are captured. Architecture sources borrow the same
    browser for label measurement and use plain revision-local tokens/sidecars.
-4. **Exact capture.** One browser serves up to four pair jobs. An ordinary pair uses
-   one fresh page/context for its frame/theme, replacing the document between base
+4. **Exact capture.** One browser serves up to eight pair jobs, with idle workers taking the next available frame. Reports publish in selected frame and theme order. An ordinary pair uses
+   one fresh page and context for its frame/theme, replacing the document between base
    and current, then reusing that page for canvas decoding. Font/image readiness,
    fixed locale/timezone, reduced motion and capture scale are shared. CSS/device
    sizes and decoded pixels alone decide ordinary frames; no subtree snapshots or
-   isolation work run for them. Captures are fresh, independent of viewer previews.
+   isolation work run for them. Captures are independent of viewer previews. When the
+   caller omits difference images, Chromium returns the same pixel statistics without
+   allocating or encoding the difference canvas.
 5. **Part evidence.** `Frame.parent` is shape-validated in `build.mjs` and preserved
    by the runtime/types. Only added TSX frames activate references. `part-diff.mjs`
    resolves parents and deduplicates support rows and target selectors.
@@ -410,4 +412,28 @@ comparison limit in the Inspector note. There is no viewer chrome addition.
 
 ## Review handoff
 
-`src/toolkit/review.mjs` owns standalone review generation. It consumes the same validated Git endpoints and scheduling as `diff`. The hybrid pass removes supported frames with matching layout and paint observations, then calls the exact capture engine for the remaining rows. HTML compiles the frame documents into inert templates and shares style sheets across specimens. The browser mounts nearby cards and isolates their styles with Shadow DOM. PNG reuses the comparison captures in the same sheet renderer as `diff --impacted`. See [review handoff](design-toolkit.md#review-handoff) for classification and output semantics.
+`src/toolkit/review.mjs` owns standalone review and the Recent Changes frame comparison.
+An operation leases one Chromium instance for hybrid observations, paired comparisons, and the
+optional PNG sheet. Live HTML without difference images, embed, and Recent Changes use 1× ordinary
+pairs by default. A worker reuses a page in the shared context for eligible live pairs. It captures
+an uncertain base while it is loaded, captures the current frame in place when comparison is needed,
+and reloads the base only when a reliable observation had deferred its capture. An equal, reliable
+observation completes the pair without pixel comparison. Sparse, low-amplitude deltas at the
+default 1× scale are confirmed on an isolated 2× pair for raster rounding. Structural parents and parts retain
+isolated 2× capture by default. Exact and image-retaining modes use isolated pages with the
+ordinary 2× default.
+
+HTML and embed compile frame documents into inert templates and share stylesheet chunks. A
+byte-saving attribute table interns repeated class values and embedded image sources. The browser
+restores exact attributes before inserting a specimen into Shadow DOM or before serializing the
+sandboxed iframe used for conflicting font faces. Standalone scripts remain covered by the CSP hash
+and the inline embed limit applies to the generated fragment.
+
+Check schedules independent frame/theme evaluations across up to eight reusable pages in one
+context. On larger audits, eligible static light and dark evaluations can share the loaded
+document and update its theme and viewport. Findings and evaluation counts publish in source,
+frame, and theme order. Motion keeps
+its own page and evaluates peer bindings serially. Architecture uses the same check queue with
+its dedicated inspection function.
+
+See [review handoff](design-toolkit.md#review-handoff) for classification and output semantics.
