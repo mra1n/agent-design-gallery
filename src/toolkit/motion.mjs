@@ -67,7 +67,6 @@ function validateShape(e, issue, { patternBacked } = {}) {
     (t.on === 'key' ? !(text(t.key) || t.key === ' ') : t.key !== undefined)
   )
     issue('MOTION_SCHEMA', '/trigger', 'Choose an input and a unique target; key takes a key and input takes an exact string value.');
-  // Pattern policies describe runtime behavior and are validated by the catalog.
   if (!patternBacked) {
     if (e.interrupt !== 'finish') issue('MOTION_SCHEMA', '/interrupt', 'Version 1 requires finish.');
     if (e.reduced !== 'instant') issue('MOTION_REDUCED_MISSING', '/reduced', 'Declare the instant fallback.');
@@ -254,7 +253,7 @@ const linearStop = new RegExp(
   '^(?:' + cssNumber + '(?:\\s+' + cssNumber + '%){0,2}|(?:' + cssNumber + '%\\s+){1,2}' + cssNumber + ')$'
 );
 function validEasing(raw) {
-  // The bundled CSS grammar predates the piecewise linear() function.
+  // Why: Bundled css-tree grammar predates CSS piecewise linear() easing, so validate linear() stops explicitly.
   const linear = /^linear\(([^()]*)\)$/i.exec(raw);
   if (linear) {
     const stops = linear[1].split(',').map((value) => value.trim());

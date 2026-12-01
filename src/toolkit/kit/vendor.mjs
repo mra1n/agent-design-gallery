@@ -10,14 +10,6 @@ import { openCachedDirectory } from '../directory-cache.mjs';
 import { dynamicDefines, observeBuildReads } from '../dynamic-reads.mjs';
 import { installedBuildInputs } from '../build-inputs.mjs';
 
-// Allowed kit packages are bundled into a split ESM vendor build instead of
-// into every source bundle. Each source bundle reads them through
-// `globalThis[VENDOR_GLOBAL](generation, specifier)` shims, so package exports
-// need no static linking and every package keeps the kit boundary rewrites
-// applied by the source bundler. Package modules are therefore evaluated once
-// per thread and generation, like React itself. Build output is shared by the
-// threads of one process and commands through a leased, content-addressed directory.
-
 export const VENDOR_GLOBAL = '__adgKitVendor';
 export const VENDOR_GENERATION_TOKEN = '__ADG_KIT_VENDOR_GENERATION__';
 
@@ -33,7 +25,6 @@ globalThis[VENDOR_GLOBAL] ??= (generation, specifier) => {
   return modules.get(specifier);
 };
 
-/** Remove the vendor builds created by this process. */
 export function removeProcessVendors() {
   for (const file of leases.keys()) rmSync(file, { force: true });
   rmSync(processDirectory, { recursive: true, force: true });
@@ -43,7 +34,6 @@ export async function releaseVendorLeases() {
   await Promise.all([...leases.values()].map(close => close()));
   leases.clear();
 }
-// Worker threads end before the process; the main thread owns cleanup.
 if (isMainThread) process.once('exit', removeProcessVendors);
 
 const alive = pid => {
@@ -99,12 +89,6 @@ async function buildVendor(list, { plugin, resolveDir, key, stateDirectory }) {
   return { ...lease, ...JSON.parse(readFileSync(path.join(lease.directory, 'manifest.json'), 'utf8')) };
 }
 
-/**
- * Load the vendor generation covering `specifiers` for one project and return
- * its id. `seed` lists further specifiers the project imports, so the first
- * generation usually covers every source. `plugin` rewrites React imports
- * inside packages exactly as the source bundler does.
- */
 export async function loadVendor(key, specifiers, { plugin, resolveDir, dynamic, stateDirectory, seed = () => [] }) {
   let vendor = vendors.get(key);
   if (!vendor) vendors.set(key, vendor = { specifiers: new Set(), generation: null, failed: new Set(), seeded: false, pending: Promise.resolve() });
@@ -117,12 +101,10 @@ export async function loadVendor(key, specifiers, { plugin, resolveDir, dynamic,
     if (!vendor.seeded) {
       vendor.seeded = true;
       const seeded = [...new Set([...required, ...seed()])].sort();
-      // A seed that cannot be bundled (types-only or non-JS entry) must not block required packages.
       if (seeded.length > required.length) built = await buildVendor(seeded, options).catch(() => null);
     }
     try { built ??= await buildVendor(required, options); }
     catch (error) {
-      // Avoid rebuilding the same failing union for every later source.
       for (const specifier of specifiers) if (!vendor.specifiers.has(specifier)) vendor.failed.add(specifier);
       throw new VendorUnavailable(error.message, { cause: error });
     }

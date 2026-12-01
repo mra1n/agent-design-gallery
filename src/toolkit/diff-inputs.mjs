@@ -97,7 +97,6 @@ export async function selectedSources(config, beforeConfig, root, union, args) {
   return [...new Set(selected)];
 }
 
-/** Match exact source/name identities and retain unmatched rename candidates. */
 export function matchDiffFrames(sources, before, after, renames = [], frame = undefined) {
   const rows = [];
   for (const source of sources) {
@@ -196,7 +195,6 @@ export async function openDiffRevision(base, root, temporaryDirectory, stateDire
   }
 }
 
-/** Prepare both endpoints before selecting sources, hints or parent support frames. */
 export async function prepareDiffInputs(config, args = [], options = {}) {
   const root = await realpath(config.root);
   const open = options.openRevision ?? (async rev => openDiffRevision(await resolveBase(config, rev), root, options.temporaryDirectory, options['state-dir']));
@@ -207,7 +205,6 @@ export async function prepareDiffInputs(config, args = [], options = {}) {
   const close = async () => { try { await target?.close(); } finally { await before.close(); } };
   try {
     if (options.head) { target = await open(options.head); warnings.push(...target.warnings); }
-    // Resolve symlinked project roots consistently with the Git base identity.
     const currentConfig = { ...config, root };
     for (const key of ['design', 'arch', 'archDirectory', 'output']) {
       if (config[key]) currentConfig[key] = path.resolve(root, path.relative(config.root, config[key]));
@@ -254,7 +251,6 @@ export async function prepareDiffInputs(config, args = [], options = {}) {
           throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${requestedFrame}; choose a frame present on either side.`);
         }
         const result = { frames, before: built[0], after: built[1], support: [], failures };
-        // Diff pairs moves before linking structural additions to their parents.
         const prepareParts = async () => {
           const { frames, support } = result, parents = new Map();
           const selected = new Map(frames.map(row => [frameKey(row), row]));

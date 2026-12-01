@@ -26,9 +26,6 @@ export function optionalBuildBytes(file) {
   catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; }
 }
 
-/** Installed package identities use physical paths, so a revision's link to the
- * same installation agrees with the current tree. Package metadata is included
- * even when the installation no longer matches the tracked lockfile. */
 export function installedBuildInputs(root, specifiers) {
   const require = createRequire(path.join(root, 'package.json'));
   const inputs = new Map();

@@ -94,7 +94,7 @@ Choose the **Tokens** tab to inspect the current project's `design/tokens.css`. 
 
 Follow the [design asset rules](docs/asset-rules.md) for placement, ownership, states, frame names, fidelity, lifecycle and studies. The [adoption guide](docs/asset-rules.md#adopting-an-existing-project) covers inventory, a read-only audit with `file / problem / suggested fix` findings, check-decided governance steps, the implementation checks a consumer adds, and the mappings/governance each consumer keeps locally. `sources` orders production layers from lower to higher; `check` reports upward imports. Set `check: { importDirection: false }` to opt out of that lint while keeping frame checks.
 
-Each chapter is one board at any height, including in the Surfaces layer. Each source is a section with its declared frames in order, shown at their rendered sizes on captioned wells in a 12-column grid. Boards start at 1680px wide and grow for wider specimens. Headers, source labels, frame names, notes and proposal markers scale with the camera. See the [board contract](docs/boards.md) for dimensions and presentation.
+Each chapter is one board at any height, including in the Surfaces layer. Each source is a section with its declared frames in order, shown at their rendered sizes on captioned wells in a 12-column grid. Boards start at 1680px wide and grow for wider specimens. Headers, source labels, frame names, notes and proposal markers scale with the camera.
 
 Legacy SVGs remain browsable with their existing geometric crops and relative embedded artwork. Files without declarations keep a whole-file preview. New toolkit commands accept TSX only; an SVG directly in `design/components/` or `design/surfaces/` must be converted. Imported SVG artwork belongs in `design/art/`; PNG, JPEG and WebP imports become data URLs. Add `?url` to an import under `design/art/` to embed any file as a data URL, including self-contained SVG previews.
 
@@ -113,7 +113,7 @@ Files group by directory unless `gallery.json` supplies chapters, with each titl
 
 Unlisted sources form directory chapters. A mixed-layer group splits into a same-titled chapter in each layer view; keep project groups within one layer. A module folder shows its `index.tsx` under the feature directory name. Projects own their TSX sources, artwork, tokens, configuration and Git history. Preferences stay in `~/.agent-design-gallery/state.json`; `--state-dir` isolates them. Refreshing or reopening a directory restores its camera and selection. Source labels show modification times.
 
-[Comments](docs/comments.md) are threads pinned to the library. Open a frame from the standalone review to discuss it on the board.
+Comments are threads pinned to frames, elements, sources, or chapters in the viewer; agents list, read, reply, and resolve them via `adg comments` (see the [comments CLI contract](docs/agent-interface.md#comments)). Open a frame from the standalone review to discuss it on the board.
 
 ## Design toolkit
 
@@ -197,13 +197,13 @@ npm start -- /path/to/design --no-open
 
 Run `npm run check` and `npm run build` and accept affected behavior through real interfaces before pushing, following the [Home verification rule](https://github.com/whzxc/home/blob/main/agents/global.md#verification).
 
-The development server serves the checked-in frontend and `design/tokens.css` directly. A globally installed server serves its installed package; repository edits and Git commits do not update that installation. Reload after static frontend edits. Restart after server/toolkit edits or changes to `public/assets.js`, `public/layout.js` or `public/selection.js`, whose combined hash identifies the viewer cache context. `npm pack` copies the shared viewer tokens into the packaged browser files. No frontend framework is required.
+The development server serves the checked-in frontend and `design/tokens.css` directly. A globally installed server serves its installed package; repository edits and Git commits do not update that installation. Reload after static frontend edits. Restart after server/toolkit edits or changes to the viewer cache-context scripts (`public/assets.js`, `frame-identity.js`, `layout.js`, `selection.js`, `arrangement.js`, `arrangement-worker.js`), whose combined hash identifies the viewer cache context. `npm pack` copies the shared viewer tokens into the packaged browser files. No frontend framework is required.
 
-After a completed runtime or dependency milestone passes its relevant checks and required design approvals, maintainers update the global installation and verify the deployed viewer as part of delivery. Follow [local updates](docs/local-updates.md) for packing, installation, restart conditions and endpoint verification. Documentation-only, test-only and fixture-only commits skip this update.
+After a completed runtime or dependency milestone passes its relevant checks and required design approvals, maintainers update the global installation and verify the deployed viewer as part of delivery. Follow [AGENTS.md](AGENTS.md) for packing, installation, restart conditions and endpoint verification. Documentation-only, test-only and fixture-only commits skip this update.
 
-Maintainers publish releases through [GitHub Actions](https://github.com/whzxc/agent-design-gallery/actions/workflows/publish.yml) using [npm trusted publishing](docs/npm-release.md). Local milestone updates can install a tarball without publishing or changing the package version.
+Maintainers publish releases through [GitHub Actions](https://github.com/whzxc/agent-design-gallery/actions/workflows/publish.yml) using npm trusted publishing (see [AGENTS.md](AGENTS.md)). Local milestone updates can install a tarball without publishing or changing the package version.
 
-See [ADG design](docs/design.md), [architecture](docs/architecture.md), and [performance](docs/performance.md). ARC's MIT-licensed gallery is the starting point; the MIT license and Lucide/Feather icon notices are retained in `LICENSE`.
+ARC's MIT-licensed gallery is the starting point; the MIT license and Lucide/Feather icon notices are retained in `LICENSE`.
 
 ## Resident hub
 

@@ -40,7 +40,6 @@ const hostGlobal = new Proxy(globalThis, {
     if (key === 'global' || key === 'globalThis') return hostGlobal;
     if (key === 'process') return hostProcess;
     const value = Reflect.get(target, key);
-    // ADG's vendor loader is instrumented at initialization and when called.
     if (key !== '__adgKitVendor' && (!browserGlobals.has(key) || value !== undefined)) mark();
     return value;
   },
@@ -56,15 +55,12 @@ const hostProcess = new Proxy(process, {
 });
 globalThis[ADG_READS] ??= Object.freeze({ ...clockAndRandom, environment, hostGlobal, hostProcess });
 
-// esbuild substitutes only unshadowed globals. The same wrappers remain
-// attached to vendor functions after a package generation has been loaded.
+// Why: esbuild define replaces only unshadowed globals, keeping the wrappers attached to vendor closures after load.
 export const dynamicDefines = Object.fromEntries(
   ['Date', 'Math', 'performance', 'crypto'].flatMap(name =>
     ['', 'globalThis.', 'global.'].map(prefix => [prefix + name, `globalThis.${ADG_READS}.${name}`]))
 );
 
-// Source helpers can also read ambient host state through the global object or
-// process. Package clocks and RNGs use the narrower substitutions above.
 export const sourceDynamicDefines = {
   ...dynamicDefines,
   globalThis: `globalThis.${ADG_READS}.hostGlobal`,

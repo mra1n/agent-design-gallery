@@ -12,7 +12,6 @@ const stability=['semantic','authored','positional','resource'];
 const box=value=>value===null?null:boxKeys.map(k=>value[k]);
 const unbox=value=>value===null?null:Object.fromEntries(boxKeys.map((k,i)=>[k,value[i]]));
 
-/** The same expansion is used by --expand, human output and the independent live audit. */
 export function styleValues(data,element) {
   const result={};
   for(const key of element.style??[])for(const [property,value]of Object.entries(data.tables.styles[key]??{})){
@@ -28,7 +27,6 @@ function geometryScene(scene,encode) {
     const inheritedClip=parent?clips.get(parent.id):{x:0,y:0,...scene.size};
     const g=e.geometry;if(!g){clips.set(e.id,inheritedClip);return;}
     if(encode){
-      // Parent geometry has already been encoded: keep its original effective clip separately.
       const clip=g.clip;const above=parent?clips.get(parent.id):{x:0,y:0,...scene.size};
       if(g.box){
         if(same(g.visibleBox,g.box))delete g.visibleBox;
@@ -101,8 +99,6 @@ function applyDelta(baseline,delta){
 }
 const rowId=e=>Array.isArray(e)?e[0]:e.id??e.element+'/text-'+e.slot;
 
-// Fixed protocol columns keep repeated JSON property names out of large surfaces.
-// Extras retain uncommon facts by name; this is JSON, not an opaque compressed blob.
 export const elementColumns=['id','tag','children','style','geometry','extra'];
 function packScene(scene,data){
   const svg=svgSlots(scene,data.tables);
@@ -170,7 +166,6 @@ function svgSlots(scene,tables){
   const nodes=new Map([...scene.context,...scene.elements].map(e=>[e.id,e])),result=new Map();
   for(const root of nodes.values())if(tables.resources[root.resource]?.svg){const definition=tables.resources[root.resource].svg.geometry;let slot=0;
     function visit(e){const fact=definition[slot++];if(fact&&fact.tag===e.tag)result.set(e.id,Object.fromEntries(Object.entries(fact.attributes).filter(([,v])=>v!=='embedded')));for(const id of e.children??[])if(nodes.has(id))visit(nodes.get(id));}
-    // Depth-limited queries cannot align omitted resource slots; leave their attributes explicit.
     const count=e=>1+(e.children??[]).reduce((n,id)=>n+(nodes.has(id)?count(nodes.get(id)):0),0);
     if(count(root)===definition.length)visit(root);
   }
@@ -228,7 +223,6 @@ function localAddresses(value,map,key=''){
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,localAddresses(v,map,k)]));
   return value;
 }
-/** Exact subtree sharing, only when the definition plus every instance is smaller. */
 function templateScene(scene,tables){
   const nodes=new Map(scene.elements.map(e=>[e.id,e])),groups=new Map(),ownText=new Map(),textKeys=new Map();
   for(const r of scene.runs){const id=r.element.replace(/::.+$/,''),rows=ownText.get(id)??[];rows.push([r.kind,r.raw,r.normalized,r.style]);ownText.set(id,rows);}
@@ -236,7 +230,6 @@ function templateScene(scene,tables){
   const probes=new Map(),counts=new Map();
   for(const e of scene.elements)if(e.children?.length&&e.geometry?.box){const key=JSON.stringify([e.tag,e.namespace,e.style,e.role,e.name,e.resource,textKey(e)]);probes.set(e.id,key);counts.set(key,(counts.get(key)??0)+1);}
   for(const root of scene.elements){
-    // Exact repeats need equal root semantics/styles and authored subtree text. Avoid cloning unique rows.
     if((counts.get(probes.get(root.id))??0)<2)continue;
     if(!root.children?.length||!root.geometry?.box)continue;
     const subtree=[];function visit(e){subtree.push(e);for(const id of e.children??[])if(nodes.has(id))visit(nodes.get(id));}visit(root);
@@ -271,11 +264,9 @@ function expandTemplates(scene,tables){
     elements[0].parent=instance.parent;
     for(const e of elements){moveGeometry(e.geometry,instance.origin,1);if(e.owner==='$owner')e.owner=instance.owner;}
     for(const r of runs)for(const f of r.fragments)for(const b of f.boxes){b.x=round(b.x+instance.origin[0]);b.y=round(b.y+instance.origin[1]);}
-    // Return packed rows for the normal theme-delta stage.
     const packed={context:[],elements,runs};packScene(packed,{tables,partInstances:[]});elementTypes(packed,tables);
     nodes.splice(instance.at,0,...packed.elements);scene.runs.push(...packed.runs);
   }
-  // Text order follows the original full-frame DOM run order, stored once for templates.
   if(scene.runOrder){const order=new Map(scene.runOrder.map((id,i)=>[id,i]));scene.runs.sort((a,b)=>order.get(rowId(a))-order.get(rowId(b)));delete scene.runOrder;}
   scene.instances=[];
 }
@@ -294,7 +285,6 @@ function addresses(value,map,encode,key=''){
   return value;
 }
 
-// Array indices are output-local table keys. Stable e1_ addresses live once in identities.
 function indexTables(data,encode){
   const names=['values','styles','references','parts','resources','identities','duplicates'];
   const prefixes={values:'v',styles:'s',references:'r',parts:'p',resources:'r',identities:'e',duplicates:'d'};
@@ -340,7 +330,6 @@ function indexTables(data,encode){
     for(let i=1;i<pairs.length;i+=2)pairs[i]=ref('values',pairs[i]);
   }
   for(const row of Object.values(data.tables.identities)){if(row.length===2)row[0]=ref('identities',row[0]);if(Array.isArray(row[3]))row[3][0]=ref('duplicates',row[3][0]);else if(row[3]?.duplicate)row[3].duplicate[0]=ref('duplicates',row[3].duplicate[0]);}
-  // CSS url(rN) also uses the resource table, including in pseudo content.
   function urls(v){if(typeof v==='string')return v.replace(/url\(r(\d+)\)/g,(_,n)=>'url('+ (encode?'r'+ref('resources','r'+n):ref('resources',Number(n))) +')');
     if(Array.isArray(v))return v.map(urls);if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,urls(x)]));return v;}
   data.tables.values=urls(data.tables.values);
@@ -406,7 +395,6 @@ function compact(input,templates) {
   packStyles(data.tables.styles,data.tables.properties);
   for(const ref of Object.values(data.tables.references))if(ref.basis==='authored_reference')delete ref.basis;
   for(const resource of Object.values(data.tables.resources))if(resource.svg)delete resource.svg.definitions;
-  // Delta compares full logical rows; template instances never cause a second dark tree.
   const baselineBefore=templates?{...data.baseline,instances:[]}:null;
   for(const scene of [data.baseline,...Object.values(data.additionalThemes)]){packScene(scene,data);elementTypes(scene,data.tables);}
   data.delta=Object.keys(data.additionalThemes).length?{theme:Object.keys(data.additionalThemes)[0],...sceneDelta(data.baseline,Object.values(data.additionalThemes)[0])}:null;
@@ -419,7 +407,6 @@ function compact(input,templates) {
   factTables(data,true);
   indexTables(data,true);
   data.encoding='compact';
-  // Judge the actual final wire size, including dictionaries and instances, not a pre-pack estimate.
   if(templates&&Object.keys(data.tables.templates).length){const ordinary=compact(input,false);if(Buffer.byteLength(JSON.stringify(ordinary))<=Buffer.byteLength(JSON.stringify(data)))return ordinary;}
   return data;
 }

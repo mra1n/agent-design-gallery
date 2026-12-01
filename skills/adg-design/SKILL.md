@@ -19,8 +19,7 @@ Use this skill whenever a repository has an ADG `design/` library (if not, run `
 Reference contracts (read specific sections on demand rather than guessing schemas):
 - Asset rules: `https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md`
 - Toolkit contract: `https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md`
-- Agent CLI contract: `https://github.com/whzxc/agent-design-gallery/blob/main/docs/agent-interface.md`
-- Comments contract: `https://github.com/whzxc/agent-design-gallery/blob/main/docs/comments.md`
+- Agent CLI contract (`--json` schemas, exit codes, comments): `https://github.com/whzxc/agent-design-gallery/blob/main/docs/agent-interface.md`
 
 ## Choose the route
 

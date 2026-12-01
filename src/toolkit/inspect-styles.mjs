@@ -1,4 +1,3 @@
-/** inspectVersion 1: concrete CSS defaults, independent of the host font palette. */
 export const inspectVersion = 1;
 const sides = ['top','right','bottom','left'];
 const corners = ['top-left','top-right','bottom-right','bottom-left'];

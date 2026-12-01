@@ -54,7 +54,6 @@ async function trim(root, limit) {
         return match ? [{ name, pid: Number(match[1]) }] : [];
       });
       if (leases.some(({ pid }) => alive(pid))) continue;
-      // Move the entry off its published name before recursive removal.
       const discarded = path.join(root, `discard-${process.pid}-${randomUUID()}`);
       await rename(directory, discarded);
       detached = true;
@@ -64,7 +63,6 @@ async function trim(root, limit) {
   }
 }
 
-/** Build an immutable directory and pin it against concurrent eviction. */
 export async function openCachedDirectory(root, key, limit, create) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const directory = path.join(root, key);

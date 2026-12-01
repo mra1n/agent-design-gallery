@@ -151,7 +151,6 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
     getBuild,
     materialize,
     async releaseMaterializers() {
-      // A finite frame query keeps the built bytes, not an idle compiler isolate during observation.
       const pool=freshPool;freshPool=undefined;await pool?.close();
       if (storePromise) await (await storePromise).releaseWorkers();
     },
@@ -174,7 +173,6 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
     tokens() { assertOpen(); return tokenFacts(config); },
     async mappings({ selected, map: supplied, ...selection } = {}) {
       assertOpen();
-      // Implementation inventories and locator bytes are re-read each invocation.
       const map = supplied ?? await loadImplementationMap(config);
       return { map, ...await validateImplementationMap(config, map, { sources: inventory.tsx, selected, getBuild, ...selection }) };
     },

@@ -47,7 +47,6 @@ export async function observeOwnerFrame(index, source, built, frame, theme, envi
       return observation;
     });
   });
-  // A rich shared hit retains raw identity inputs for inspect; owner projects the same addresses.
   if(observed.identities){const ids=new Map(elementIdentities(observed.identities,{source,frame:frame.name},{metadata:false}).map(n=>[n.path,n.id]));for(const node of observed.nodes)node.elementId=ids.get(node.path);}
   return observed;
 }
@@ -71,7 +70,6 @@ export async function observeOwnerPalette(index, tokens, theme, environment, get
   });
 }
 
-/** Font inventory plus platform/browser identity; computed once per finite query. */
 export async function observationEnvironment() {
   let chromium;
   try { ({ chromium } = await import('playwright')); }
@@ -92,7 +90,6 @@ export async function observationEnvironment() {
   catch (error) { if (['EACCES', 'EPERM'].includes(error.code)) return null; throw error; }
   return indexDigest(JSON.stringify({ platform: process.platform, release: os.release(), arch: process.arch, locale: 'en-US', timezone: 'UTC', deviceScaleFactor: 1, files: files.sort() }));
 }
-
 
 export async function settleOwnerObservation(read, wait, now = () => performance.now()) {
   const start = now(); let previous = JSON.stringify(await read());

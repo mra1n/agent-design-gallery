@@ -24,7 +24,7 @@ export async function visitRevision(root) {
 }
 
 export async function emptyTree(root) {
-  // The empty tree is addressable without creating objects, including before the first commit.
+  // Why: git hash-object on empty stdin yields the canonical empty tree SHA without mutating the repository, even before the first commit.
   const child = exec('git', ['-C', root, 'hash-object', '-t', 'tree', '--stdin']);
   child.child.stdin.end();
   return (await child).stdout.trim();

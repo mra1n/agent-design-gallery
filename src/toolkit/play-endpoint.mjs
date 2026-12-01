@@ -6,7 +6,6 @@ import { readMotion, resolveMotionToken, timingRefs, transformRefs } from './mot
 import { relative, loadTokens } from './project.mjs';
 import { CliError } from '../cli-output.mjs';
 
-// The server has already resolved the requested name against its current TSX inventory.
 export function sourceMotion(config, root, source) {
   const owner = relative(config, path.join(root, source));
   const sidecar = path.join(root, source.replace(/\.tsx$/, '.motion.json'));

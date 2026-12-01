@@ -3,7 +3,6 @@ if (process.argv.includes('--recent')) {
   await recentBenchmark(process.argv[2], process.argv[3], { navigate: process.argv.includes('--navigate') });
   process.exit(0);
 }
-// --phases records navigation only, with opt-in runtime timing hooks.
 if (process.argv.includes('--phases')) {
   const { phaseBenchmark } = await import('./perf-browser.mjs');
   await phaseBenchmark(process.argv[2], process.argv[3], {
@@ -109,7 +108,6 @@ async function readLoading() {
 }
 const loading = await readLoading();
 const firstViewCacheWrites = [...cacheWrites];
-// Cache writes are outside visible-ready latency, but complete before the warm reload.
 await page.waitForFunction(() => !window.__adg?.cachePending && window.__adg?.metadataComplete !== false, {}, {timeout:120000});
 const metadataCompleteMs = performance.now() - begin, coldCacheWrites = [...cacheWrites], coldLoading = await readLoading();
 if (process.argv.includes('--browse-only')) {

@@ -1,7 +1,5 @@
 import { parse } from '@babel/parser';
 
-// Join the actual Frame invocation (including mapped/generated names) and emitted
-// part identities to declaration text. Offsets or line numbers alone are not edits.
 export function declarations(text) {
   const { program } = parse(text, { sourceType: 'module', plugins: ['jsx', 'typescript', 'decorators-legacy'] });
   const sites = new Map(),

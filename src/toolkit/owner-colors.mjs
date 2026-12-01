@@ -4,7 +4,6 @@ const byte = value => Math.round(Math.max(0, Math.min(1, value)) * 255);
 export const colorHex = rgba => '#' + rgba.map(value => value.toString(16).padStart(2, '0')).join('');
 const alpha = raw => raw === undefined ? 255 : byte(Number(raw.replace('%', '')) / (raw.endsWith('%') ? 100 : 1));
 
-/** Only syntax whose quantization is identical to the Chromium resolver is fast. */
 function fastColor(input) {
   const value = input.trim().toLowerCase(); let rgba;
   if (/^#[\da-f]{3,4}$/.test(value)) rgba = [...value.slice(1)].map(char => parseInt(char + char, 16));
@@ -35,7 +34,6 @@ export function absoluteColor(input) {
   return typeof input === 'string' && !!input.trim() && !/\b(?:var|env|light-dark)\s*\(|\bfrom\b|\b(?:currentcolor|inherit|initial|unset|revert(?:-layer)?|canvas(?:text)?|accentcolor(?:text)?|activetext|button(?:border|face|text)|field(?:text)?|graytext|highlight(?:text)?|linktext|mark(?:text)?|selecteditem(?:text)?|visitedtext)\b/i.test(input);
 }
 
-/** Install a bounded absolute-color resolver in the current Chromium realm. */
 export function installColorResolver() {
   if (globalThis.__adgOwnerColor) return;
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;

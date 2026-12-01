@@ -9,17 +9,13 @@ import { createIndexStore } from './index-store.mjs';
 import { perfSpan } from '../perf.mjs';
 import { CliError, errorCatalog } from '../cli-output.mjs';
 import { kitFingerprintFiles } from './kit/index.mjs';
-// Loaded for its main-thread exit hook, which removes worker-built kit vendor builds.
 import './kit/vendor.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const aborted = () => Object.assign(new Error('Build superseded'), { name: 'AbortError' });
 const memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024;
-// Builds wait mostly on the esbuild service, so a few workers scale with cores
-// while each keeps a bounded heap.
 const workerLimit = Math.max(2, Math.min(6, availableParallelism() - 2, Math.floor(totalmem() / 2 ** 32)));
 const workerHeapMb = 1024, recycleAfter = 128;
-// Recycle on sustained heap growth and cap attempts for worker-owned runtimes.
 const recycleHeapBytes = workerHeapMb * 1024 * 1024 / 2;
 
 export class BuildPool {
@@ -53,8 +49,6 @@ export class BuildPool {
     slot.retired = true;
     slot.worker.ref();
     const done = (async () => {
-      // Let the worker close its Chromium child before releasing its thread.
-      // Superseded or unresponsive project code still has a bounded shutdown.
       if (!slot.exited) await new Promise(resolve => {
         const onMessage = message => { if (message.type === 'closed') finish(); };
         const finish = () => {
@@ -98,8 +92,6 @@ export class BuildPool {
     const failed = error => {
       if (slot.retired) return;
       const job = slot.job; slot.job = null;
-      // A heap exit says more about the worker's accumulated modules than the
-      // source; give the job one fresh worker before reporting it.
       if (job && !job.done && error?.code === 'ERR_WORKER_OUT_OF_MEMORY' && !job.retried) {
         job.retried = true; this.counters.retried++; this.queue.unshift(job);
       } else if (job) this.finish(job, new CliError('INTERNAL_ERROR',error.message,{cause:error}));
@@ -151,9 +143,6 @@ function buildFingerprint(overlay) {
   return fingerprints.get(overlay);
 }
 
-/** Finite CLI builds use an immutable content key and a bounded per-source
- * candidate list. The endpoint supplies the same resolution/setting identity
- * from any checkout and validates each candidate against its own file bytes. */
 export async function createContentBuildStore({ config, cacheDirectory, context, hashesFor, persist = true }) {
   const shards = await createIndexStore({ directory: cacheDirectory, persist, memoryLimit: 0, compress: true, persistAccess: true });
   const pool = new BuildPool();
@@ -254,8 +243,6 @@ export async function createBuildStore({ config, cacheDirectory, stateDirectory 
       try { await unlink(path.join(directory, file.name)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       bytes -= file.size;
-      // Payload eviction must keep source metadata and reverse edges: a visible
-      // preview may outlive its build blob and still needs dependency refreshes.
       access.delete(file.name.slice(0, -5));
     }
   }
@@ -289,13 +276,10 @@ export async function createBuildStore({ config, cacheDirectory, stateDirectory 
       if (entries.has(name) || pending.has(name)) affected.add(name);
       for (const consumer of reverse.get(name) ?? []) affected.add(consumer);
     }
-    // First builds have no reverse edges yet; an edit can affect any pending
-    // unknown consumer, so cancel those until its closure has been learned.
     if (paths.length) for (const name of pending.keys()) if (!entries.has(name) || entries.get(name).stale) affected.add(name);
     for (const name of affected) {
       generations.set(name, (generations.get(name) ?? 0) + 1);
       pending.get(name)?.controller.abort(); pending.delete(name);
-      // Keep dependency edges until the replacement build has completed.
       const entry = entries.get(name);
       if (entry && !existsSync(path.join(name.endsWith('.mmd')?config.root:config.design, name))) { unlinkEntry(entry); entries.delete(name); generations.delete(name); }
       else if (entry) entry.stale = true;
@@ -310,8 +294,6 @@ export async function createBuildStore({ config, cacheDirectory, stateDirectory 
       const task = { controller };
       task.promise = (async () => {
         const old = entries.get(name);
-        // Content hashes were validated at startup; live changes are supplied by
-        // the project watcher through invalidate(), avoiding repeated closure IO.
         if (old && !old.stale) {
           const payload = await loadPayload(old.hash);
           if (controller.signal.aborted || generation !== (generations.get(name) ?? 0)) throw aborted();

@@ -39,7 +39,6 @@ export async function recentHistory({
   }
   const store = await createIndexStore({ directory, diskLimit: 32 * 1024 * 1024 });
   try {
-    // All comparisons reuse the installed dependency environment of the project.
     const inputs = createHash('sha256').update(
       JSON.stringify([environment, process.version, process.arch, release(), config.diff])
     );
@@ -164,8 +163,7 @@ if (process.send)
     } catch (error) {
       reply = { error: error.message };
     }
-    // Large frame lists can exceed the IPC pipe buffer. Close only after the
-    // complete reply is in the request's private directory.
+    // Why: Large frame lists can exceed Node/OS IPC pipe buffers, so write the reply file before disconnecting.
     await writeFile(path.join(args.temporaryDirectory, 'result.json'), JSON.stringify(reply));
     process.disconnect();
   });

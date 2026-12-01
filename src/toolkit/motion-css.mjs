@@ -1,4 +1,3 @@
-// Authoring provenance survives reduced-motion capture, hidden elements and inactive variants.
 import { parse, generate, walk, ident, lexer } from 'css-tree';
 import { parseFragment } from 'parse5';
 import { resolveMotionToken } from './motion.mjs';
@@ -9,7 +8,6 @@ const governed =
   /^(?:-webkit-)?(?:transition|animation)(?:$|-(?:duration|delay|timing-function|property|name)$)|^--tw-(?:duration|ease)$/;
 function declarations(ast, emit, classes = []) {
   if (!classes.length && ast.type === 'Rule' && ast.prelude.type === 'SelectorList') {
-    // An outer selector owns its declarations, including any nested group/peer conditions.
     for (const selector of ast.prelude.children) {
       let first;
       walk(selector, {
@@ -82,7 +80,6 @@ function motionDeclarations(built, frame, skipKit) {
 }
 
 export function sourceMotion(built, frame, tokens, theme, { skipKit = false } = {}) {
-  // Most frames have no authored motion. Do not parse the large generated preflight for them.
   if (!/(?:animat|transition|duration|delay|ease|timing-function)/i.test(frame.html)) return [];
   const messages = new Set();
   function check(prop, value, origin, utility = false) {
@@ -98,7 +95,7 @@ export function sourceMotion(built, frame, tokens, theme, { skipKit = false } = 
     for (const item of split(value, /,/)) {
       const list = duration || easing ? [item] : split(item, /\s/);
       for (const word of list) {
-        if (utility && /^var\(--tw-(duration|ease),/.test(word)) continue; // Tailwind's shared default, separate authored utility checked below.
+        if (utility && /^var\(--tw-(duration|ease),/.test(word)) continue;
         let kind = duration ? 'duration' : easing ? 'easing' : null;
         const ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(word);
         if (ref && !kind) {

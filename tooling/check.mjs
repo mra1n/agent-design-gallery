@@ -42,7 +42,6 @@ for (const code of new Set([...Object.keys(errorCatalog), ...findingsCodes])) {
   }
 }
 
-// These defaults decode omitted properties in the public Inspect response.
 const inspectStyleFingerprints = {
   1: 'b297f0a9243032cb33451d3147e949f435aaae184781740cd9bc35973912c2c9',
 };

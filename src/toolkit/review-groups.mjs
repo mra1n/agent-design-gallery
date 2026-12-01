@@ -1,4 +1,3 @@
-/** Group inherited changes without copying their frame entries or image payloads. */
 export function groupReview(review) {
   const changed = review.sections?.changed ?? [];
   const byCause = new Map();
@@ -15,7 +14,6 @@ export function groupReview(review) {
   }
   const area = frame => Math.max(0, ...frame.themes.map(row => row.differentPixels ?? 0));
   const groups = [...byCause.values()].map(group => {
-    // Preserve source order for equal areas, including the two middle members.
     const ordered = group.frames.map(frame => ({ frame, area: area(frame) }))
       .sort((a, b) => a.area - b.area);
     const middle = Math.floor(ordered.length / 2);

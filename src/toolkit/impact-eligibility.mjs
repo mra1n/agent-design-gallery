@@ -8,7 +8,7 @@ const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'data', 'p
 const svgPaintAttributes = new Set(['fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker', 'marker-start', 'marker-mid', 'marker-end', 'cursor', 'color-profile']);
 const javascript = value => /^javascript:/i.test(value.replace(/[\u0000-\u0020]/g, ''));
 
-// WHATWG srcset URLs consume non-whitespace bytes (including data-URL commas).
+// Why: WHATWG srcset parsing consumes all non-whitespace URL bytes (including commas inside data: URLs) before descriptors.
 function srcsetUrls(value) {
   const urls = [];
   let i = 0;
@@ -30,7 +30,6 @@ function srcsetUrls(value) {
   return urls;
 }
 
-/** Two parsed-document checks only; no browser, rendering, or environment certificate. */
 export function createEligibilityChecker() {
   const resources = new Map(), stylesheets = new Map(), documents = new Map();
   function cssReasons(css) {
@@ -112,7 +111,6 @@ export function createEligibilityChecker() {
           const url = /(?:^|;)\s*url\s*=\s*['"]?([^'"]+)/i.exec(attrs.content ?? '')?.[1];
           for (const reason of urlReasons(url ?? '')) reasons.add(reason);
         }
-        // SMIL is allowed, but animated resource URLs still have to be closed.
         if (['animate', 'set'].includes(tag)) {
           for (const name of ['from', 'to', 'by', 'values']) if (attrs[name]) {
             if (['href', 'xlink:href', 'src'].includes(attrs.attributename?.toLowerCase())) {

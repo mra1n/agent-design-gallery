@@ -9,7 +9,6 @@ import { CliError } from '../cli-output.mjs';
 
 export const inspectFacets = ['a11y','color','identity','layout','owner','structure','text','typography'];
 
-/** One DOM protocol read + one AX protocol read, matched by backend node id. */
 export async function observeAccessibility(page) {
   const session=await page.context().newCDPSession(page);
   try {

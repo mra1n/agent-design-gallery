@@ -28,7 +28,6 @@ export function createArranger() {
     async arrange(data, { signal, onPending, previousGroups = [] } = {}) {
       signal?.throwIfAborted();
       const input = arrangementInput(data);
-      // Saved geometry is all the worker needs; prepared source and previews stay on the main thread.
       const previous = previousGroups.map(({ key, layer, column, columnCount, columnWidth, w }) =>
         ({ key, layer, column, columnCount, columnWidth, w }));
       onPending?.();

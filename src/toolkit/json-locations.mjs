@@ -1,4 +1,3 @@
-/** Value-token locations for already validated JSON, keyed by JSON Pointer. */
 export function jsonLocations(text) {
   let offset = 0, line = 1, column = 1; const locations = {};
   const advance = () => { if (text[offset++] === '\n') { line++; column = 1; } else column++; };

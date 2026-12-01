@@ -10,7 +10,6 @@ export function resourceSlotIdentity(scope,slot,tag,namespace,hash=digest){
   return {id:`e1_${hash(JSON.stringify([scope,['resource-slot',slot]]))}`,identity:{stability:'resource',guard:hash(JSON.stringify(['resource-slot',scope,slot,tag,namespace])),slot}};
 }
 
-/** Assign on the complete raw inventory, before selection, folding or theme deltas. */
 export function elementIdentities(nodes, { source, frame }, { hash = digest, metadata = true } = {}) {
   const children=new Map(nodes.map(n=>[n.path,[]])), byPath=new Map(nodes.map(n=>[n.path,n]));
   for(const n of nodes)children.get(n.parentPath)?.push(n);
@@ -47,7 +46,6 @@ export function elementIdentities(nodes, { source, frame }, { hash = digest, met
   function resource(root,scope){
     let slot=0;
     function visit(node){const r=descriptors.get(node.path),local=slot++;
-      // Slots are local to this artwork instance, not ranked among frame elements.
       const original=r.seed;r.seed=['resource-slot',local];assign(r,scope,0,1,false,local);r.seed=original;
       for(const child of children.get(node.path))visit(child);
     }
@@ -56,8 +54,6 @@ export function elementIdentities(nodes, { source, frame }, { hash = digest, met
   function scope(roots,address,inherited=false){
     let pool=[];
     function gather(node){const r=descriptors.get(node.path);pool.push(r);if(!r.boundary&&!node.resource)for(const child of children.get(node.path))gather(child);}
-    // Unique semantic candidates open scopes. Repeated unkeyed owner roots do not
-    // impose their positional ordinal on every distinguishable descendant.
     for(let changed=true;changed;){
       changed=false;pool=[];roots.forEach(gather);
       const candidates=new Map();
@@ -66,12 +62,10 @@ export function elementIdentities(nodes, { source, frame }, { hash = digest, met
     }
     const groups=new Map();
     for(const r of pool){
-      // JSX keys belong to sibling lists, even where an unnamed parent is not an identity scope.
       let parent=byPath.get(r.node.parentPath);while(parent?.neutral)parent=byPath.get(parent.parentPath);
       const key=JSON.stringify([r.seed,...(r.node.keys?.length?[parent?.path??null]:[])]);
       const peers=groups.get(key)??[];peers.push(r);groups.set(key,peers);r.peers=peers;
     }
-    // Keyed children need their non-neutral parent's address before resolution.
     const resolved=new Map();
     function resolve(r){if(resolved.has(r.node.path))return resolved.get(r.node.path);
       let local=address,localPositional=inherited;

@@ -25,7 +25,6 @@ export async function loadFrame(page, frame, theme = 'light') {
 
 export { readySceneResources as readyResources } from '../../public/motion-scene.js';
 
-/** Classify Playwright execution failures where the browser's connection is observable. */
 export async function browserTask(browser, work) {
   try { return await work(); }
   catch (error) {
@@ -34,7 +33,6 @@ export async function browserTask(browser, work) {
   }
 }
 
-/** Each worker owns its reusable resource. Results publish in input order. */
 export async function runBrowserJobs(jobs, concurrency, work, commit, { stopOnError = false } = {}) {
   const ready = new Map();
   let next = 0, publish = 0, stopped = false;
@@ -55,7 +53,6 @@ export async function runBrowserJobs(jobs, concurrency, work, commit, { stopOnEr
         ready.delete(publish);
         const position = publish++;
         if (settled.error) failures.push(settled.error);
-        // Publication is synchronous so another worker cannot reorder it.
         if (!publicationFailure) try { commit?.(jobs[position], settled); }
         catch (error) { publicationFailure = error; stopped = true; }
       }
@@ -67,7 +64,6 @@ export async function runBrowserJobs(jobs, concurrency, work, commit, { stopOnEr
 
 const analysisThemes = new WeakMap();
 
-/** Load the same analysis document as loadFrame with fewer browser crossings. */
 export async function loadAnalysisFrame(page, frame, theme, { reuseDocument = false } = {}) {
   return browserTask(page.context().browser(), async () => {
     const viewport = async (width, height) => {
@@ -85,7 +81,7 @@ export async function loadAnalysisFrame(page, frame, theme, { reuseDocument = fa
       const host = document.querySelector('[data-adg-frame]');
       if (theme) {
         document.documentElement.setAttribute('data-theme', theme);
-        // Discover fonts introduced by the second theme before waiting for them.
+        // Why: Force style/layout flush after flipping data-theme so Chromium discovers fonts introduced by the second theme before document.fonts.ready.
         host?.getBoundingClientRect();
       }
       await document.fonts.ready;

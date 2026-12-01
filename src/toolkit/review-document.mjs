@@ -186,8 +186,7 @@ function mountPreviews(restore) {
     return sheetCache.get(cacheKey);
   };
   function framedSpecimen(host, preview, body) {
-    // Font faces are document-scoped in Chromium. Give each revision its own
-    // document so faces with the same family name keep their original bytes.
+    // Why: Chromium scopes @font-face to the document rather than Shadow DOM, so isolate conflicting revisions in iframes.
     for (const link of body.content.querySelectorAll('link[data-review-style]')) {
       const style = document.createElement('style');
       style.textContent = escapeStyle(styleText(Number(link.dataset.reviewStyle)));

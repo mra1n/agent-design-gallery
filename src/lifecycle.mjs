@@ -1,31 +1,14 @@
 import { asCliError, CliError, classifyError } from './cli-output.mjs';
 
-/** @typedef {import('./toolkit/results.mjs').Location} Location */
-/** @typedef {{onDiagnostic: (error: unknown, location?: Location | null) => void, onFatal: (error: unknown, location?: Location | null) => void}} ErrorCallbacks */
-/** @typedef {{id: string, url: string, port: number, directory?: string | null, stateDirectory: string, close: () => Promise<unknown>, openBrowser?: () => void}} ForegroundHandle */
-/** @typedef {{output: ReturnType<import('./cli-output.mjs').createOutput>, json: boolean, context?: import('./cli-output.mjs').ErrorContext, signals?: Pick<import('node:events').EventEmitter, 'on' | 'off'>, stdoutEvents?: Pick<import('node:events').EventEmitter, 'on' | 'off'>}} LifecycleOptions */
-
-/** Own one foreground invocation from serving readiness through its single terminal event.
- * @param {string} command
- * @param {(callbacks: ErrorCallbacks) => Promise<ForegroundHandle>} start
- * @param {LifecycleOptions} options
- */
 export async function runForeground(command, start, { output, json, context = {}, signals = process, stdoutEvents = process.stdout }) {
-  /** @type {ForegroundHandle | undefined} */
   let handle;
-  /** @type {CliError | null} */
   let startupFailure = null;
-  /** @type {'SIGINT' | 'SIGTERM' | null} */
   let pendingSignal = null;
   let ready = false, finishing = false, brokenOutput = false;
-  /** @type {import('./cli-output.mjs').Diagnostic[]} */
   const pendingWarnings = [];
-  /** @type {(code: number) => void} */
   let resolveDone = () => {};
-  /** @type {Promise<number>} */
   const done = new Promise(resolve => { resolveDone = resolve; });
 
-  /** @param {unknown} [cause] @param {'SIGINT' | 'SIGTERM' | null} [signal] @param {Location | null} [location] */
   const finish = (cause, signal = null, location = null) => {
     if (finishing) return done;
     finishing = true;
@@ -58,13 +41,11 @@ export async function runForeground(command, start, { output, json, context = {}
     void stop().then(resolveDone, () => { resolveDone(2); });
     return done;
   };
-  /** @param {unknown} error */
   const outputError = error => {
     brokenOutput = true;
     if (!handle) startupFailure ??= asCliError(error);
     else void finish(error);
   };
-  /** @param {'SIGINT' | 'SIGTERM'} signal */
   const stopSignal = signal => {
     if (!handle) pendingSignal ??= signal;
     else void finish(undefined,signal);
@@ -72,7 +53,6 @@ export async function runForeground(command, start, { output, json, context = {}
   const interrupt = () => stopSignal('SIGINT'), terminate = () => stopSignal('SIGTERM');
   signals.on('SIGINT',interrupt); signals.on('SIGTERM',terminate);
   stdoutEvents.on('error',outputError);
-  /** @type {ErrorCallbacks} */
   const callbacks = {
     onDiagnostic(error,location = null) {
       if (finishing || (error instanceof Error && error.name === 'AbortError')) return;

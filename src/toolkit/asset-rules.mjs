@@ -1,6 +1,5 @@
 import { isFeatureEntry, isFeatureInternal, sourceFeature } from './project.mjs';
 
-// Production sources are ordered from lower to higher layers. Studies are explorations.
 export function importDirectionViolations(graph, sources, { strictLayers = false } = {}) {
   const production=sources.filter(name=>name!=='studies'), rank=new Map(production.map((name,index)=>[name,index])), moduleLayer=production.length >= 3 ? production[1] : null, topLayer=production.at(-1);
   const violations=[];
@@ -21,10 +20,6 @@ export function importDirectionViolations(graph, sources, { strictLayers = false
   return violations;
 }
 
-// A component is a library asset only when distinct higher-layer sources reach it.
-// Walk the resolved source graph backwards so component-to-component indirection
-// and feature/surface transitive use are counted without treating its own frames
-// as consumers.
 export function singleConsumerComponents(graph, sources, partsBySource) {
   const production = sources.filter(name => name !== 'studies');
   const rank = new Map(production.map((name, index) => [name, index]));
@@ -52,7 +47,6 @@ export function singleConsumerComponents(graph, sources, partsBySource) {
   return warnings;
 }
 
-/** Chapter guidance never changes the check verdict. Paths are design-relative. */
 export function chapterWarnings(files, groups, sources) {
   const production = sources.filter(source => source !== 'studies');
   const requiredLayers = new Set(production.slice(0, Math.min(2, production.length - 1)));

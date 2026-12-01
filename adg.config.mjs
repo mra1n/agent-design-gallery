@@ -17,7 +17,6 @@ const fixtureStates = {
   [comments.commentCanvas.fixture]: { ...states['scope-layer'], sidebar: false, camera: 'origin', origin: [48, 100], scale: 2 },
 };
 const playerFixtureURL='/?asset=modules%2Fproject-switcher.tsx&frame=project-picker';
-// Exercise player chrome for a final state independently of the switcher’s real return actions.
 async function endPlayerFixtureAtInstance(page) {
   await page.route(url => url.pathname.endsWith('/api/play') &&
     url.searchParams.get('scene') === '1' && url.searchParams.get('frame') === 'project-picker-instance', async route => {
@@ -112,7 +111,6 @@ async function readyPlayback(page, name) {
     await picker.evaluate((el) => el.click());
     await player.locator('[data-control=inspector]:enabled').evaluate((el) => el.click());
     await player.locator('[data-control=state]').filter({ hasText: 'Playing transition' }).waitFor();
-    // Set the approved 64 ms sample directly, independent of the browser's first animation tick.
     await player.getByRole('slider').evaluate((slider) => {
       slider.value = '40';
       slider.dispatchEvent(new Event('input', { bubbles: true }));
@@ -162,7 +160,6 @@ async function prepareCommentThread(page, state) {
   };
   await mkdir(path.dirname(fixtureStore), { recursive: true });
   await writeFile(fixtureStore, JSON.stringify({ nextNumber: number + 1, threads: [thread] }));
-  // Keep the locator click from applying the pin's hover outline in the capture.
   await page.getByRole('button', { name: `Comment #${number}, ${target}`, exact: true }).click();
   await page.mouse.move(0, 0);
   await page.getByRole('heading', { name: `#${number} ${target}`, exact: true }).waitFor();

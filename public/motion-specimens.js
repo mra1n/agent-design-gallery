@@ -216,7 +216,6 @@ export function installMotionSpecimens(board) {
       intersection.observe(stage);
     }
   }
-  // Token markup is replaced as a unit. Camera updates never recreate specimens.
   new MutationObserver(mount).observe(board, { childList: true });
   const reset = () => {
     for (const stage of mounted.keys()) {

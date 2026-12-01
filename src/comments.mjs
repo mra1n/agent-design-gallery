@@ -32,8 +32,6 @@ export async function commentRevision(root) {
   }
 }
 
-// Each contender publishes a nonempty lock directory in one rename. Releasing
-// or recovering it removes only its unique owner entry and then an empty directory.
 async function withProjectLock(file, mutate) {
   const lock = file + '.lock', folder = path.dirname(file);
   const owner = `${process.pid}-${randomUUID()}`;

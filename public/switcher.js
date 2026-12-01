@@ -245,7 +245,6 @@ export async function initSwitcher() {
     }, true);
   } catch (failure) {
     if (isUnauthorized()) return;
-    // Keep the current target visible when hub discovery is temporarily unavailable.
     window.dispatchEvent(new CustomEvent('adg-switcher-error', { detail: failure }));
   }
 }

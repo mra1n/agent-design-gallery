@@ -10,7 +10,6 @@ const within = (name, directory) => !directory || name === directory || name.sta
 
 export { configInputFiles } from './input-generation.mjs';
 
-/** Reuse diff's historical config, dependency environment and disposable-tree lifecycle. */
 export async function prepareImpactInputs(config, values) {
   const base = await prepareDiffInputs(config, [], values);
   try {

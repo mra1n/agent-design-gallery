@@ -8,8 +8,6 @@ function unique(rows, target) {
   return found[0];
 }
 
-// Each paint root has its own frame-coordinate layer. Nested roots are cut out of
-// the parent copy, so their composed world transform is applied exactly once.
 export function preparePaint(stage, from, to, edge, pin) {
   const doc = stage.ownerDocument,
     tracks = [],
@@ -108,7 +106,6 @@ export function preparePaint(stage, from, to, edge, pin) {
       if (r.parts.length && !claimed.has(r.i) && !skip.has(r.i))
         implicit(side === 'from' ? r : null, side === 'to' ? r : null, side === 'from' ? 'exit' : 'enter');
   }
-  // Keep the unowned endpoint shell and its decorations in the composition.
   if (!newClaim.has(0)) add(oldClaim.has(0) ? null : from[0], to[0], 'match', [], defaultTime);
   const oldRoots = new Set(tracks.flatMap((t) => (t.left ? [t.left.i] : []))),
     newRoots = new Set(tracks.flatMap((t) => (t.right ? [t.right.i] : [])));
@@ -160,7 +157,6 @@ export function preparePaint(stage, from, to, edge, pin) {
       opacity: '1',
       transformOrigin: '0 0'
     });
-    // Transform the local paint inside the measured world-space rectangle.
     const m = DOMMatrix.fromMatrix(row.matrix),
       [w, h] = row.localSize;
     const corners = [
@@ -203,7 +199,6 @@ export function preparePaint(stage, from, to, edge, pin) {
     sheet.append(node);
     return node;
   }
-  // Underlays precede their children even when explicitly choreographed later.
   tracks.sort((a, b) => (a.right?.i ?? a.left.i) - (b.right?.i ?? b.left.i));
   const alpha = (rows, row) => {
     let opacity = 1;
@@ -229,7 +224,6 @@ export function preparePaint(stage, from, to, edge, pin) {
     t.text = [];
     if (t.mode === 'match' && t.old && t.next && !t.flat) {
       if (delay) {
-        // The interpolation copies below replace some text with detached glyphs.
         t.hold = picture(from, left, oldRoots);
         sheet.insertBefore(t.hold.host, t.next.host);
       }
@@ -332,7 +326,6 @@ export function preparePaint(stage, from, to, edge, pin) {
           );
           const opacity = blend(t.oldAlpha, t.newAlpha, t.props.opacity ? p : Number(started));
           draw(t.next, right.box, box, opacity);
-          // Move only the changed glyph runs. Their shell, icon and border keep full paint.
           for (const run of t.text) {
             const pos = [0, 1].map((i) => {
               const first = run.a ? run.a.box[i] - left.box[i] : run.b.box[i] - right.box[i];
@@ -374,7 +367,6 @@ export function preparePaint(stage, from, to, edge, pin) {
   };
 }
 
-// A caller owns the clock. Painting always seeks the frozen pair by absolute progress.
 export function playTimeline(duration, initial, speed, draw, finish) {
   const origin = performance.now();
   let raf;

@@ -46,10 +46,9 @@ function scanCss(source, record, problem, firstLine = 1, context, location) {
   const ast = parseCss(source, { context: context ?? 'stylesheet', positions: true,
     onParseError: error => errors.push(error) });
   if (errors.length && !context) {
-    // The CSS grammar can reject valid nesting or tool directives. PostCSS
-    // reads those rules without interpreting their selectors or at-rule preludes.
+    // Why: css-tree rejects valid CSS nesting and tool directives, so fall back to postcss-scss to recover rules.
     try { scanStylesheet(source, record, firstLine, location); return; }
-    catch { /* Use the recovered CSS tree and report the incomplete parse. */ }
+    catch {  }
   }
   for (const error of errors) problem(error.message, firstLine + error.line - 1);
   const lineOf = node => firstLine + node.loc.start.line - 1;
@@ -88,7 +87,7 @@ function scanStylesheet(source, record, firstLine = 1, location) {
     seen.add(site);
     let selector = rule?.selector;
     if (selector) try { selector = generate(parseCss(selector, { context: 'selectorList' })); }
-    catch { /* Keep authored Sass syntax such as interpolated selectors. */ }
+    catch {  }
     record(selector ? 'css:' + selector : 'style:' + node.prop, lineOf(site), location);
   });
 }
@@ -251,8 +250,6 @@ function scanMarkup(source, vue, record, problem, { interpolated = false } = {})
       const lang = attr('lang')?.toLowerCase();
       const type = attr('type')?.toLowerCase();
       if (tag === 'style') {
-        // An HTML template can insert entire external stylesheets. Audit the
-        // authored CSS here and let file discovery scan those stylesheets.
         if (interpolated && !possibleMotion.test(body)) return;
         if (lang === 'scss') {
           try { scanStylesheet(body, record, firstLine); }
@@ -319,7 +316,6 @@ export function scanMotion(config, catalog = loadMotionPatterns(config), graph =
     consumers.get(record.pattern.id)?.push({ type: 'edge', id: record.edge.id, ...record.edge.from,
       sidecar: record.source, line: record.locations[record.pointer + '/pattern']?.line ?? record.locations[record.pointer]?.line ?? 1 });
   }
-  // Check never follows symlinks or scans ignored/untracked dependencies.
   const root = realpathSync(config.root);
   const tokens = relative(config, path.join(config.design, 'tokens.css'));
   const kitUiDirs = config.kit?.ui ?? [];
@@ -327,8 +323,7 @@ export function scanMotion(config, catalog = loadMotionPatterns(config), graph =
   for (const name of mappedOnly ? [...mappings.keys()].filter(codeFile).sort() : codeFiles(config)) {
     if (name === tokens) continue;
     if (!mappedOnly && kitUiDirs.some(dir => name === dir || name.startsWith(dir + '/')) && !mappings.has(name)) continue;
-    // Git paths already use slashes. A literal backslash in a Git name
-    // cannot be opened as that name on Windows.
+    // Why: Git paths always use '/', so a literal backslash in a tracked filename cannot be opened by that name on Windows.
     if (path.sep === '\\' && name.includes('\\')) {
       if (!mappedOnly) issue('MOTION_SCAN_FAILED', name, 'Git source path contains a literal backslash.');
       unscanned.add(name);

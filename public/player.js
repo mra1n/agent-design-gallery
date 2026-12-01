@@ -116,7 +116,6 @@ export async function openPlayer({ source, frame, theme, invoker }) {
     e.preventDefault();
     if (!dismissPopover()) exit();
   });
-  // Modal keyboard commands never reach board camera or navigation handlers.
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape' && !panels.length && dispatch(e, 'key', stage?.firstElementChild)) return;
@@ -500,7 +499,7 @@ export async function openPlayer({ source, frame, theme, invoker }) {
   }
   async function invoke(edge) {
     if (busy) return;
-    if (active) commit(); // Finish first, then dispatch the destination's input once.
+    if (active) commit();
     if (scene.edges.includes(edge)) await begin(edge);
   }
   async function replay(at = null) {
@@ -681,7 +680,7 @@ export async function openPlayer({ source, frame, theme, invoker }) {
       stageRoot.style.setProperty('--player-dot', board.getPropertyValue('--dot'));
       const next = currentTheme(), changed = stageRoot.dataset.theme !== next;
       stageRoot.dataset.theme = stageRoot.style.colorScheme = next;
-      if (changed && active) commit(); // Frozen transition paint belongs to the previous palette.
+      if (changed && active) commit();
       hints();
     };
     applyStageTheme();

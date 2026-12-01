@@ -30,8 +30,6 @@ export async function startHub({ port = 4310, stateDirectory = defaultStateDirec
       const stopRoute = url.pathname.match(/^\/api\/instances\/([A-Za-z0-9_-]+)\/stop$/);
       const route = projectRoute ?? instanceRoute;
       const publicFile = read && (route ? viewerFile(route[2] ?? '/') : { '/': 'hub.html', '/hub.js': 'hub.js', '/auth.js': 'auth.js', '/icons.js': 'icons.js', '/tokens.css': 'tokens.css', '/hub.css': 'hub.css', '/access.css': 'access.css', '/favicon.svg': 'favicon.svg', '/instance-actions.js': 'instance-actions.js' }[url.pathname]);
-      // Project shells do not discover, build, watch, or embed any project data.
-      // The switcher manages hub destinations, including in viewers started before this hub version.
       if (publicFile && (!instanceRoute || ['switcher.js', 'switcher.css', 'instance-actions.js'].includes(publicFile))) {
         if (route && !route[2]) { response.writeHead(302, { Location: `${url.pathname}/${url.search}` }); response.end(); return; }
         return await shell(request, response, publicFile, projectRoute && `/p/${projectRoute[1]}/`);

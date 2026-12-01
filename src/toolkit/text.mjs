@@ -9,8 +9,6 @@ function groupTexts(texts) {
   return groups;
 }
 
-// Pair in order. When counts differ, skip the subset on the longer side
-// that minimizes the total distance without crossing pairs.
 function orderedPairs(left, right) {
   const order = ({ row }) => Number.isFinite(row.order) ? row.order : Infinity;
   const byOrder = (a, b) => order(a) === order(b) ? a.index - b.index : order(a) - order(b);
@@ -57,7 +55,6 @@ export function matchTexts(design, implementation) {
     missing: design.filter((_, i) => !usedD.has(i)), extra: implementation.filter((_, i) => !usedI.has(i)) };
 }
 
-// Compares the anchored edge, vertical center and width of a paired text.
 export function textDelta(design, implementation) {
   const edge = box => design.anchor === 'middle' ? box.x + box.width / 2 : design.anchor === 'end' ? box.x + box.width : box.x;
   return { dx: edge(implementation) - edge(design), dy: (implementation.y + implementation.height / 2) - (design.y + design.height / 2), dw: implementation.width - design.width };

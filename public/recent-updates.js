@@ -8,8 +8,6 @@ async function read(path, signal) {
   return result;
 }
 
-// history.state belongs to this navigation entry and survives reload. Local storage
-// belongs to this browser profile. The lock orders checkpoint writes from its tabs.
 const started = window.history.state?.adgVisitStarted ?? performance.timeOrigin;
 let visitDirectory, pendingVisit;
 const successfulVisits = new Set();
@@ -97,7 +95,6 @@ export function createHistoryFilter(update) {
     }
     update();
     try {
-      // The previous visit is needed only when filtering by its checkpoint.
       const visit = recordVisit(directory, false, false);
       if (range === 'visit') ({ baseline } = await visit);
       else void visit.then(value => {
@@ -121,7 +118,6 @@ export function createHistoryFilter(update) {
             return;
           }
         } catch {
-          // Retry after the viewer connection returns.
         }
         if (!signal.aborted) timer = setTimeout(validate, 5000);
       };
@@ -463,7 +459,6 @@ export function createHistoryFilter(update) {
           section.append(node('p', 'recent-visual view-board-status', 'No matching changes in this scope.'));
         for (const failure of period.failures ?? []) section.append(node('small', 'recent-visual', failure.message));
         children.push(section);
-        // Traverse newest first to resolve historical names forward to the current frame.
         const prior = new Map(redirects);
         for (const row of period.rows) {
           if (row.former) prior.set(identity(row.former), redirects.has(identity(row)) ? redirects.get(identity(row)) : row);

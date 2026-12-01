@@ -24,7 +24,6 @@ function pngChunk(type, data) {
   return Buffer.concat([length, body, checksum]);
 }
 
-/** Losslessly re-encode low-color RGBA8 mask PNGs (<=16 colors) as 4-bit indexed PNGs. */
 export function compressIndexedPng(pngBuffer) {
   if (!Buffer.isBuffer(pngBuffer) || pngBuffer.length < 33 || !pngBuffer.subarray(0, 8).equals(pngSignature)) {
     return pngBuffer;

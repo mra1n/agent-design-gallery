@@ -42,7 +42,6 @@ export async function phaseComparison(args) {
   for(let run=1;run<=Number(count);run++)for(const route of routes)for(const implementation of implementations) {
     const runtime=path.resolve(implementation==='baseline'?baseline:'.');
     const prefix=`${baseline?implementation+'-':''}${route}-${run}`,state=path.join(out,`${prefix}-state`);
-    // Refuse accidental cache reuse; warm states belong to this sample only.
     try {await access(state);throw Error(`State already exists: ${state}; choose a fresh output directory`);}
     catch(error){if(error.code!=='ENOENT')throw error;}
     if(route==='hub')await addRoot(project,0,state);

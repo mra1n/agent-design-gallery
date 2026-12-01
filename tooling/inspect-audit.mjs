@@ -12,7 +12,6 @@ import { canonicalBytes } from '../src/toolkit/impact-proof.mjs';
 import { configInputFiles, inputBytes, trackedHash, verifyInputGeneration } from '../src/toolkit/input-generation.mjs';
 import { observeAccessibility } from '../src/toolkit/inspect-observation.mjs';
 
-/** Separate verification pass: direct DOM/style/Range reads, no collector rect/style caches or saved facts. */
 function readLiveFrame(input) {
   const properties=Array.isArray(input)?input:input.properties,serialized=!Array.isArray(input)&&input.serialized;
   const frame=document.querySelector('[data-adg-frame]'),root=frame.firstElementChild,origin=frame.getBoundingClientRect();
@@ -82,7 +81,6 @@ export async function auditInspection(data, { config, browser: supplied }={}) {
       const number=(id,property,a,b)=>{if(!Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)>.02)finding(theme,id,property,a,b);};
       for(const p of ['width','height'])number(null,'frame.'+p,scene.size[p],live.size[p]);
       const emitted=new Map(scene.elements.map(n=>[n.id,n]));
-      // Verify the semantic projection independently against live neutral wrappers.
       const folded=new Set();
       if(data.selection.wrappers==='semantic')for(const node of [...live.nodes].reverse()){
         const id=ids.get(node.path),child=byId.get(ids.get(node.children[0]));
@@ -115,7 +113,6 @@ export async function auditInspection(data, { config, browser: supplied }={}) {
             const v=emittedStyle[property],css=v?.css??styleDefaults[property];result.checked.properties++;
             if(emittedStyle[property]&&!v)finding(theme,id,'value_reference',emittedStyle[property],null);
             const observed=values[property];
-            // Embedded image bytes are represented by resource keys, never copied into public JSON.
             const normalized=observed.replace(/url\(["']?(data:[^)'"\s]+)["']?\)/g,(_,url)=> 'url(embedded:'+resourceContentIdentity(url)+')');
             const actual=css.replace(/url\((r\d+)\)/g,(_,key)=> 'url(embedded:'+(data.tables.resources[key]?.contentIdentity??'missing')+')');
             if(actual!==observed&&actual!==normalized)finding(theme,id,'style.'+property,css,observed);
@@ -153,7 +150,6 @@ export async function auditInspection(data, { config, browser: supplied }={}) {
       if(data.selection.fields.includes('structure')){
         try{const ax=await observeAccessibility(page);live.nodes.forEach((node,i)=>{const element=emitted.get(ids.get(node.path));if(!element)return;result.checked.a11y++;for(const p of ['role','name','a11y'])if(element[p]!==ax[i][p])finding(theme,element.id,'a11y.'+p,element[p],ax[i][p]);});}catch{exclude('A11Y_UNAVAILABLE');}
       }
-      // Re-read after verification to reject concurrent DOM/layout changes.
       const after=JSON.parse(await page.evaluate(readLiveFrame,{properties,serialized:true}));
       if(JSON.stringify(after)!==liveBytes)finding(theme,null,'unsettled',null,'live reads changed during audit');
       result.byTheme.push({theme,checked:Object.fromEntries(Object.keys(before).map(k=>[k,result.checked[k]-before[k]])),excluded:result.excluded.map(e=>({code:e.code,count:e.count-(excludedBefore.get(e.code)??0)})).filter(e=>e.count),findings:result.findings.length-findingCount});

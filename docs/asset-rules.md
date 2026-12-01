@@ -1,6 +1,6 @@
 # Design asset rules
 
-These rules define a reusable design library for any ADG consumer. The [toolkit contract](design-toolkit.md) defines TSX syntax, rendering, [component-library kits](design-toolkit.md#component-library-kits) and checks. A consumer owns its visual direction, implementation mappings, review process and adoption status in its own documentation. By default its application does not import `design/` or depend on ADG; when using an optional `kit` configuration for regular UIs, `design/surfaces/` may directly import UI kit primitives (`kit.ui`) and stateless pure presentational views from `kit.roots` while keeping custom-style and irregular UI projects unchanged.
+These rules define a reusable design library for any ADG consumer. The [toolkit contract](design-toolkit.md) defines TSX syntax, rendering, [component-library kits](design-toolkit.md#component-library-kits) and checks. A consumer owns its design sources, tokens, implementation mappings (`design/implementation.json`), and non-codeable boundaries or approval rules in `AGENTS.md` (a separate local design doc is optional). By default its application does not import `design/` or depend on ADG; when using an optional `kit` configuration for regular UIs, `design/surfaces/` may directly import UI kit primitives (`kit.ui`) and stateless pure presentational views from `kit.roots` while keeping custom-style and irregular UI projects unchanged.
 
 ## Layers and placement
 
@@ -28,7 +28,7 @@ Fixtures and artwork support these layers; they are not additional UI layers or 
 
 ### Chapters
 
-`design/gallery.json` groups the sources into chapters, and each chapter is one [board](boards.md). Every component and
+`design/gallery.json` groups the sources into chapters, and each chapter is one board. Every component and
 module source belongs to a chapter; surfaces join chapters once there are more than a few. A chapter is one feature
 area or one family of building blocks within one layer, usually 3 to 12 sources, with an English title that names the
 area, such as `Controls` or `Timeline`. Order chapters from general to specific, and sources within a chapter in
@@ -76,7 +76,7 @@ export default {
 };
 ```
 
-Record the reason and the replacement policy in the consumer's governance documentation. Frame, token, layout and source-format checks still run.
+Record the reason and the replacement policy in `AGENTS.md` (or the consumer's governance documentation). Frame, token, layout and source-format checks still run.
 
 Existing consumers keep `check.strictLayers` and `check.lifecycle` disabled unless they opt in. `check.singleConsumer` defaults on and can be disabled for a deliberate exception. `adg init` enables strict layers and lifecycle checks for a new project.
 
@@ -125,7 +125,7 @@ or rendering effects. It does not justify a second frame for another language.
 - Add a surface frame only when the full-page or full-region layout changes, such as a platform layout, a minimum viewport or a banner that changes page geometry. Use full window or region dimensions. Local control states belong to their component or module.
 - A surface preserves the intended production structure, content, order, states and layout. Use the consumer's implementation mapping and the library's visuals; reconcile detailed differences through the consumer's visual acceptance process.
 - Flex, grid, gaps, padding and placement are surface layout glue. Controls and other visuals come from components or modules; fixture data stays separate.
-- Declare frames in reading order: the default state first, then variants, states and edge cases. Declaration order is presentation order on the viewer's [boards](boards.md).
+- Declare frames in reading order: the default state first, then variants, states and edge cases. Declaration order is presentation order on the viewer's boards.
 - A part that sizes itself against its host (the viewport or a layer slot), such as a panel or dialog, declares a frame width at which it reaches its desktop size. Presentation never infers a host.
 - In components and modules, a narrow-viewport form is its own frame driven by props, such as a viewport width. A viewport media query alone does not produce a frame form; boards present each frame at one viewport.
 
@@ -169,7 +169,7 @@ stale imports as soon as they appear. Do not defer retirement to cleanup rounds.
 Starter examples demonstrate authoring: replace or remove them when introducing real assets.
 
 Changes to tokens, components, modules and surfaces follow the [design workflow](design-toolkit.md#workflow).
-The consumer's governance document records owners and project-specific acceptance. Work on one surface or one cohesive library family at a time.
+`AGENTS.md` (or the consumer's governance documentation) records owners and project-specific acceptance. Work on one surface or one cohesive library family at a time.
 
 ADG checks source structure, rendered frames, import direction and implementation bindings. Reviewers assess placement, frame admission, fidelity and image budgets, and delete assets without a binding.
 
@@ -345,17 +345,15 @@ Pitfalls seen in practice:
 
 ### 5. Document locally
 
-The consumer keeps:
+Keep code, configuration, and machine-readable files authoritative (`design/tokens.css`, `design/*.tsx`, `design/implementation.json`, `design/motion-patterns.json`, and `adg.config.*`). Projects do not need a separate `docs/design.md` prose file unless they choose to maintain one; record non-codeable local boundaries concisely in `AGENTS.md`:
 
-- Its selected visual direction, tokens, declared forms and supported platforms/viewports/locales.
-- Its source directories in lower-to-higher order, feature owners, and any deliberate policy exception or import-lint opt-out.
-- Every implementation counterpart in implementation.json, plus proposals under review and concrete remaining gaps in human documentation. Human documentation keeps no counterpart rows.
-- Image display dimensions and file-size budgets.
-- The implementation style checks that enforce token-only paint and shared-part consumers, with their exact exception lists.
-- Agent instructions that link these rules and the [toolkit contract](design-toolkit.md), require `adg check` and the implementation checks before a commit, and stay within a size budget.
-- Review batch scope, proposer/reviewer responsibilities, approval and visual acceptance procedures, and the minimum ADG version.
+- Supported platforms, viewports, and locales for review.
+- Any deliberate policy exception, artwork exception, or import-lint opt-out, plus image display dimensions and file-size budgets.
+- Implementation style/consumer/token checks and their exact exception lists.
+- Links to these rules and the [toolkit contract](design-toolkit.md), the required `adg check` and implementation check commands before a commit, and the minimum ADG version.
+- Review batch scope, proposer/reviewer responsibilities, and approval/visual acceptance procedures.
 
-Choose local filenames that fit the project. Link this toolkit standard instead of copying its generic rules into every consumer's governance documents.
+Every implementation counterpart lives exclusively in `design/implementation.json`—never duplicate counterpart rows or mirror declared forms in prose. Link this toolkit standard instead of copying its generic rules into consumer repositories.
 
 ## Adopting motion
 
@@ -363,7 +361,7 @@ Choose local filenames that fit the project. Link this toolkit standard instead 
 
    Snap a runtime literal to the nearest existing step in design only if it preserves the effect's character. The literal must lie within the scale's range, the step must change the runtime duration by no more than about 25%, and the easing must stay in the same family. For each snapped value, record the site, runtime value and chosen design value as a round-3 gap. If any condition fails, add a shared step named for its position in the scale and map the site exactly.
 
-   Declare patterns and variants in `design/motion-patterns.json` and use their standard consumer mappings for in-scope sites. Record non-motion sites with an exact locator and a reason in that same file. Document effects outside ADG's scope, such as native Go or AppKit window effects, in the project's design doc. Keep unused built-ins grouped on the Tokens board. This round is done when coverage reports zero unscanned files, zero unmapped implementation sites, and zero ADG defaults for roles the project uses.
+   Declare patterns and variants in `design/motion-patterns.json` and use their standard consumer mappings for in-scope sites. Record non-motion sites with an exact locator and a reason in that same file. Record effects outside ADG's scope, such as native Go or AppKit window effects, in `AGENTS.md` (or an optional local design doc if the project maintains one). Keep unused built-ins grouped on the Tokens board. This round is done when coverage reports zero unscanned files, zero unmapped implementation sites, and zero ADG defaults for roles the project uses.
 2. **One pilot flow.** Pick a frequent, contained interaction with a stable anchor. Compare its frames against the implementation and sync any design-source drift before authoring the flow. Keep the flow within one screen composition. Author the states and edges, name each edge for the action the user takes, and declare the flow's anchor and ends. Give each state a next action, a reset path, or a declared end. Bind the current edges to their implementation owners and enable `check.strictMotion`. This round is done when `adg check` is clean and the flow plays end to end on the Playable board.
 3. **Runtime alignment.** List the implementation gaps exposed by the flow and bring them to the project owner. This round is done when the owner has reviewed the gaps and any approved runtime changes have been implemented and verified. Begin runtime changes only after the owner approves them.
 

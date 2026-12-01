@@ -37,11 +37,6 @@ function scanTagEnd(html, start) {
   return -1;
 }
 
-/**
- * Unwraps `<adg-owner data-o="...">` and `<adg-key data-k="...">` marker elements
- * emitted around React components, merging provenance onto the first real root element
- * child(ren) without triggering HTML5 table/SVG foster parenting.
- */
 export function unwrapAdgMarkers(html) {
   if (!html.includes('<adg-owner') && !html.includes('<adg-key')) return html;
 

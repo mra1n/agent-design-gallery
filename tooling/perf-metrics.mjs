@@ -17,7 +17,6 @@ export function traceSummary(trace, startUs=-Infinity, endUs=Infinity) {
     const edges=spans.flatMap((s,i)=>[{at:s.start,i,add:true},{at:s.end,i,add:false}]).sort((a,b)=>a.at-b.at||Number(a.add)-Number(b.add));
     const active=new Set(),totals={scripting:0,styleLayout:0,paint:0,imageDecode:0,gc:0};let last=edges[0]?.at;
     for(const e of edges) {
-      // Attribute nested slices once, to the innermost recognized category.
       const current=[...active].sort((a,b)=>spans[b].start-spans[a].start||spans[a].end-spans[b].end)[0];
       if(current!==undefined)totals[spans[current].kind]+=(e.at-last)/1000;
       if(e.add)active.add(e.i);else active.delete(e.i);last=e.at;

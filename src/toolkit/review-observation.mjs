@@ -1,4 +1,3 @@
-/** Collect post-layout paint inputs in the design document. Runs inside Chromium. */
 export async function observeFrame() {
   await document.fonts.ready;
   await Promise.allSettled([...document.images].map(image => image.decode()));

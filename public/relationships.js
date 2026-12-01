@@ -1,4 +1,3 @@
-// Assets carry direct source imports resolved by the toolkit's bundler.
 export function sourceRelationships(assets) {
   const graph = Object.fromEntries(assets.filter(a => /\.(tsx|mmd)$/.test(a.path)).map(a => [a.path, { uses: [], usedBy: [] }]));
   for (const asset of assets) {
@@ -11,7 +10,6 @@ export function sourceRelationships(assets) {
   return graph;
 }
 
-// Breadth-first traversal keeps one shortest, deterministic route per source.
 export function relatedSources(graph, source, direction = 'uses') {
   const seen = new Set([source]), result = [], queue = [{path:source, via:[]}];
   for (let i = 0; i < queue.length; i++) {

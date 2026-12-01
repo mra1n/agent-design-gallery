@@ -7,7 +7,6 @@ function record(row, explain) {
     unassessedReasons: row.unassessedReasons });
 }
 
-// Witnesses and proof digests describe the first represented row, not a grouping boundary.
 function identity(row) {
   const { proof, reasons, ...rest } = row;
   return { ...rest, ...(proof ? { proof: Object.fromEntries(Object.entries(proof).filter(([key]) => key !== 'projection')) } : {}),
@@ -18,7 +17,6 @@ function addCounts(target, next) {
   for (let i = 0; i < (target.reasons?.length ?? 0); i++) target.reasons[i].count += next.reasons[i].count;
 }
 
-/** Shared wire projection for ImpactData and the later ImpactSelection. */
 export function groupImpactFrames(frames, { explain = false } = {}) {
   const groups = [], byIdentity = new Map();
   for (const frame of frames) {

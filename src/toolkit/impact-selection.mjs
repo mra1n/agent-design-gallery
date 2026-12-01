@@ -9,7 +9,6 @@ import { resolveThemes } from './theme.mjs';
 
 export const impactRowKey = (row, theme) => JSON.stringify([row.source, row.frame, theme]);
 
-/** Keep fresh proofs, captures and final generation validation in one owned operation. */
 export async function withImpacted(config, args, options, command, work) {
   const themes = resolveThemes(options.theme);
   options = { ...options, theme: themes.length === 2 ? 'both' : themes[0] };
@@ -64,7 +63,6 @@ export async function withImpacted(config, args, options, command, work) {
           const coverage = selection.coverage;
           coverage.renderedRows = command === 'diff' ? data.summary.comparisons + data.summary.supportComparisons : command === 'check' ? data.summary.evaluations : command === 'compare' ? data.summary.frames : data.captures.length;
           if (command === 'diff') {
-            // A revision comparison of a move covers both original impact rows.
             const pairedRows = (data.comparisons ?? []).filter(row => row.previousSource).length;
             coverage.renderedRows += pairedRows;
             coverage.deletedRows -= pairedRows;

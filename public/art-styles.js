@@ -1,4 +1,3 @@
-// Both review packaging and the Playable sandbox accept only embedded CSS.
 export function embeddedArtStylesheet(href) {
   const data = /^data:text\/css(?:;charset=[\w-]+)?(;base64)?,(.*)$/is.exec(href ?? '');
   if (!data) return null;

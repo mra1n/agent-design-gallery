@@ -29,7 +29,6 @@ async function physicalPath(file) {
   try { return await realpath(file); }
   catch(error) {
     if(error.code!=='ENOENT')throw error;
-    // Deleted sources still resolve through their closest existing ancestor.
     return path.join(await physicalPath(path.dirname(file)),path.basename(file));
   }
 }
@@ -45,9 +44,7 @@ async function git(root, args) {
   }
 }
 
-// Check the Git tree's links against one another before installing any of
-// them. Lexical normalization alone misses an escape through a link followed
-// by "..", even when each individual target looks local.
+// Why: Lexical normalization misses POSIX symlink escapes via symlink + "..", so resolve Git tree symlinks iteratively.
 function safeBaseLink(name, target, links) {
   if (path.parse(target).root) return false;
   const segments = value => value.split(path.sep).join('/').split('/');
@@ -65,7 +62,7 @@ function safeBaseLink(name, target, links) {
     const link = links.get(visited.join('/'));
     if (link === undefined) continue;
     if (path.parse(link).root) return false;
-    if (++hops > 40) return true; // The OS rejects cyclic chains.
+    if (++hops > 40) return true; // Why: POSIX rejects symlink chains deeper than 40 hops (ELOOP).
     visited.pop();
     pending.unshift(...segments(link));
   }
@@ -179,7 +176,6 @@ async function populate(base, directory) {
   await writeBaseBlobs(base, directory, entries);
 }
 
-/** Materialize tracked bytes without export attributes or a Git worktree. */
 export async function materializeBase(base, temporaryDirectory = tmpdir()) {
   const directory = await realpath(await mkdtemp(path.join(temporaryDirectory, 'adg-diff-')));
   const close = async () => {
@@ -197,8 +193,6 @@ export async function materializeBase(base, temporaryDirectory = tmpdir()) {
   }
 }
 
-/** The cache entry's tree holds tracked bytes and the chosen installation links.
- * The tracked tree is published once and remains leased through final validation. */
 export async function openCachedBase(base, stateDirectory, environment, projectPrefix) {
   const root = path.join(stateDirectory, 'cache', 'git-revisions-v1', buildDigest(base.root));
   const key = buildDigest(JSON.stringify([base.sha, environment, projectPrefix]));
@@ -212,8 +206,6 @@ export async function openCachedBase(base, stateDirectory, environment, projectP
       await mkdir(directory, { recursive: true });
       try { await symlink(modules, path.join(directory, 'node_modules'), 'junction'); }
       catch (error) {
-        // A revision with tracked node_modules needs the original disposable
-        // environment replacement behavior.
         if (error.code !== 'EEXIST') throw error;
         throw Object.assign(Error('Tracked node_modules in revision.'), { code: 'CACHE_ENVIRONMENT_CONFLICT' });
       }
@@ -227,7 +219,6 @@ export async function currentHead(base) {
   catch (error) { if (error.code === 'GIT_UNAVAILABLE') throw error; return null; }
 }
 
-/** Actual endpoint changes; working-tree mode includes staged, unstaged and untracked paths. */
 export async function revisionChanges(base, head = null) {
   const [tracked, untracked] = await Promise.all([
     git(base.root, ['diff', '--name-status', '-z', '--find-renames', base.sha, ...(head ? [head.sha] : []), '--']),

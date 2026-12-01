@@ -1,4 +1,3 @@
-// Pure board geometry. Board children use local coordinates; items use world coordinates.
 function bounds(boxes) {
   if (!boxes.length) return { x: 0, y: 0, w: 1, h: 1 };
   const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
@@ -36,7 +35,6 @@ export function blockForAsset(asset) {
   };
 }
 
-// The paint window is bounded by the well padding and neighbouring legacy frames.
 export function specimenPaintCrop(asset, crop) {
   if (asset.layer?.toLowerCase() === 'surfaces' || asset.path.startsWith('surfaces/')) return crop;
   let left = crop.x - 24, right = crop.x + crop.width + 24;
@@ -129,7 +127,6 @@ function placeColumns(boards, count, previous = []) {
     widths[column] = Math.max(widths[column], board.w, old?.columnWidth ?? 0);
     return { ...board, column, y };
   });
-  // Retain column widths across saves so shrinking a board does not move its neighbours.
   for (const old of previous) if (old.column < count) widths[old.column] = Math.max(widths[old.column], old.columnWidth ?? old.w);
   const lefts = [];
   let x = 0;

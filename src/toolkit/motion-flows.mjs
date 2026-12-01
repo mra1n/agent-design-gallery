@@ -1,6 +1,5 @@
 export const frameKey = ({ source, frame }) => JSON.stringify([source, frame]);
 
-// Connectivity is undirected. Direction is retained on the edges for playback.
 export function motionFlows(records, declarations) {
   const incident = new Map(), byFrame = new Map(), members = new Map(), findings = [];
   const outgoing = new Set();
@@ -75,7 +74,6 @@ export function motionFlows(records, declarations) {
   return { byFrame, findings, deadEnds };
 }
 
-// Use the first selected incoming edge to locate each dead end in its sidecar.
 export function deadEndFindings(graph, records, strictMotion) {
   const reported = new Set(), findings = [];
   for (const { valid, edge, source, pointer, locations } of records) {

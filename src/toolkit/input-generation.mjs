@@ -5,7 +5,6 @@ import { indexDigest } from './index-store.mjs';
 import { canonicalBytes } from './impact-proof.mjs';
 import { loadConfig, configFile } from './config.mjs';
 
-/** Literal local config imports supply path roles; opaque inputs retain unknown classification. */
 export async function configInputFiles(config) {
   const found = new Set(), entry = configFile(config.root);
   async function visit(file) {
@@ -30,7 +29,6 @@ export async function inputBytes(file) {
   try { return await readFile(file); } catch (error) { if (['ENOENT','ENOTDIR'].includes(error.code)) return null; throw error; }
 }
 
-/** Verify both sides of configuration evaluation; callers stop builders before final verification. */
 export async function verifyInputGeneration({ tracked, views, inputs, verifyConfig=!!inputs, code='IMPACT_INPUT_CHANGED' }) {
   const fail = message => { throw new CliError(code,message); };
   const verifyTracked=async()=>{for(const [file,expected] of tracked)if(trackedHash(await inputBytes(file))!==expected)fail(`Input changed during query: ${file}.`);};

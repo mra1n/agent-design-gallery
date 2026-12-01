@@ -34,7 +34,6 @@ function equalKey(actual, expected) {
 export async function authorized(request, url, stateDirectory) {
   if (directLocal(request)) return true;
   const key = request.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1] ?? request.headers['x-adg-key'] ?? url.searchParams.get('key');
-  // Read back on every request so CLI rotation also applies to a running service.
   const expected = (await readFile(path.join(stateDirectory, 'hub.key'), 'utf8')).trim();
   const equal = equalKey(key, expected);
   return /^adg_[a-f0-9]{64}$/.test(expected) && equal;

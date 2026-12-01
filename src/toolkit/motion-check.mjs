@@ -9,7 +9,6 @@ import { buildSource } from './build.mjs';
 import { listSources, relative, loadTokens, sourceDirectories, isFeatureInternal } from './project.mjs';
 import { resolveMotionToken, timingRefs, transformRefs } from './motion.mjs';
 
-// Runs inside the frame observation page. Indexes are local to this one observation.
 function observe({ design, nativeTextEntry }) {
   const shell = document.querySelector('[data-adg-frame]').firstElementChild;
   const elements = [shell, ...shell.querySelectorAll('*')],
@@ -71,7 +70,6 @@ function observe({ design, nativeTextEntry }) {
       keyboard: false
     };
   });
-  // Ask the browser so native controls such as summary and tabindex=-1 behave as authored.
   for (const row of rows) {
     const el = elements[row.i];
     if (row.exposed && !row.disabled && (el.tabIndex >= 0 || el.hasAttribute('tabindex') || el.isContentEditable)) {

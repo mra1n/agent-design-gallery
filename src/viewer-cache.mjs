@@ -3,8 +3,6 @@ import {readFile,writeFile,mkdir,rename,rm} from 'node:fs/promises';
 import path from 'node:path';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
-// Geometry and ready-to-decode SVGs are derived data, scoped to one project and
-// browser measurement context. Source files are never written by this cache.
 export async function createViewerCache(directory, {memoryBytes=32*1024*1024,diskBytes=256*1024*1024}={}) {
   await mkdir(directory,{recursive:true});
   const indexPath=path.join(directory,'index.json');
@@ -16,7 +14,6 @@ export async function createViewerCache(directory, {memoryBytes=32*1024*1024,dis
   } catch(error) {if(error.code!=='ENOENT' && !(error instanceof SyntaxError)) throw error;}
   total=[...entries.values()].reduce((n,entry)=>n+entry.bytes,0);
   const keyFor=(hash,theme,context)=>digest(JSON.stringify([hash,theme,context]));
-  // Version-1 entries can omit metadataBytes. Count only their UTF-8 metadata.
   function remember(key,text,bytes=Buffer.byteLength(text)) {
     if(resident.has(key)){residentBytes-=resident.get(key).bytes;resident.delete(key);}
     if(bytes>memoryBytes)return;
@@ -82,8 +79,6 @@ export async function createViewerCache(directory, {memoryBytes=32*1024*1024,dis
       const layoutTemp=layoutBytes && path.join(location,'layout.'+randomUUID()+'.tmp');
       try {
         if(layoutTemp)await writeFile(layoutTemp,outline);
-        // An interrupted overwrite leaves a projection miss. Readers can still
-        // recover the complete record from the atomically replaced metadata.
         if(old)await rm(layoutFile,{force:true});
         await rename(temporary,path.join(location,'metadata.json'));
         if(layoutTemp)await rename(layoutTemp,layoutFile);

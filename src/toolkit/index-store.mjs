@@ -9,7 +9,6 @@ const compressBytes = promisify(gzip), decompressBytes = promisify(gunzip);
 export const indexDigest = value => createHash('sha256').update(value).digest('hex');
 const absent = error => error.code === 'ENOENT';
 
-/** Disposable immutable shards. Each rename advertises one completed projection. */
 export async function createIndexStore({ directory, persist = true, memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024, compress = false, persistAccess = false }) {
   const extension = compress ? '.json.gz' : '.json';
   const blobName = key => indexDigest(key) + extension;
@@ -38,7 +37,6 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
   async function trim() {
     if (diskBytes <= diskLimit) return;
     const retained = [...disk].sort(([a, x], [b, y]) => (access.get(a) ?? x.accessed) - (access.get(b) ?? y.accessed) || a.localeCompare(b));
-    // Evict a batch so subsequent writes do not repeatedly sort the whole cache.
     const target = diskLimit * 0.9;
     while (diskBytes > target && retained.length) {
       const [name, file] = retained.shift();
@@ -102,7 +100,6 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
           catch (error) { if (!absent(error)) throw error; }
         }));
         if (persist && dirty) {
-          // Reconcile other finite writers once, rather than on every shard write.
           await inventory(); await trim();
           await atomic(path.join(directory, 'manifest.json'), JSON.stringify({ version: 1, entries: [...disk].map(([file, { bytes }]) => ({ file, bytes })) }));
           counters.manifestWrites++;

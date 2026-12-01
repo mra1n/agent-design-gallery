@@ -1563,8 +1563,8 @@ The isolated cost of `"motion":{"count":1}` with its separator is exactly the mo
 
 ## Comments
 
-Run from the project directory. `adg comments` lists, reads, replies to and resolves comment threads as
-[comments](comments.md) defines. Each command uses the standard JSON envelope; `--state-dir` selects the same
+Run from the project directory. `adg comments` lists, reads, replies to and resolves comment threads pinned to
+elements, frames, sources, or chapters in the viewer. Each command uses the standard JSON envelope; `--state-dir` selects the same
 state root as `open` or `serve`. An unknown thread exits 2 with a recovery command that lists the open threads.
 
 A thread record contains `id`, `number`, `status` (`open` or `resolved`), `anchor`, `target`, `revision`,

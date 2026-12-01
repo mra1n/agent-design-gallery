@@ -1,7 +1,6 @@
 import { dataFetch } from './auth.js';
 import { collectViewerElements } from './frame-identity.js';
 import { blockForAsset, componentWrapWidth, layoutWorld, specimenPaintCrop } from "./layout.js";
-// Measure declared SVG content in an isolated, script-disabled document.
 export const metadataContext = () => `specimen-bleed-v2-comments|${navigator.userAgent}|${devicePixelRatio}`;
 export function measuredMetadata(asset) {
   const {format,full,component,parts,background,imports,frameRanges}=asset;
@@ -107,8 +106,6 @@ export async function prepare(asset, theme, {signal, source: prefetched} = {}) {
     frame.remove();
   }
 }
-// Retain one stylesheet in the bounded in-memory source cache. Individual
-// crops restore that exact stylesheet before XML parsing, so their bytes match.
 export function compactPreparedSource(asset) {
   if(asset.format!=='tsx'||!asset.frameRanges?.length||asset.frameRanges.length<2)return asset;
   const frames=asset.frameRanges.map(([start,end])=>asset.source.slice(start,end));
@@ -132,8 +129,6 @@ export function imageURL(asset, crop, onSource) {
     return URL.createObjectURL(
       new Blob([asset.source], { type: "image/svg+xml" }),
     );
-  // TSX preparation records the exact character range of each top-level frame.
-  // Parse only the requested frame instead of reparsing all its siblings.
   const range = typeof crop.id === 'string' && /^\d+$/.test(crop.id) && asset.frameRanges?.[crop.id];
   let fragment=range?asset.source.slice(...range):null;
   if(range&&asset.sharedStyleRange)
@@ -145,9 +140,6 @@ export function imageURL(asset, crop, onSource) {
     root = doc.documentElement;
   if (asset.format === 'tsx' && ['overview','full'].includes(crop.id)) {
     const styles = [...root.querySelectorAll('style')];
-    // Prepared TSX sets repeat the same generated stylesheet in every frame.
-    // Keep the elements and nonempty text for structural selectors, but submit
-    // its CSS rules only once. Authored or differing styles keep their cascade.
     if (styles.length > 1 && styles.length === asset.parts.length &&
         styles.every(style => !style.attributes.length && style.textContent === styles[0].textContent)) {
       for (const style of styles.slice(1)) style.textContent = '/* shared stylesheet */';
@@ -180,8 +172,6 @@ export function imageURL(asset, crop, onSource) {
   return url;
 }
 
-// Keep current visible previews and a small LRU of offscreen previews. Identity
-// includes theme and source version so visible paths cannot pin stale generations.
 export function evictPreviews(cache, activeKeys) {
   if (cache.size <= 100) return;
   for (const entry of [...cache.values()].sort((a, b) => a.used - b.used)) {
@@ -272,7 +262,6 @@ export function resolveScope(data, layers, requested) {
   return first ? result(`layer:${first}`, layerAssets.get(first)) : result('all', data.assets);
 }
 
-
 export function arrangementInput(data) {
   return groupAssets(data).map(({ assets, ...group }) => ({ ...group, blocks: assets.map(blockForAsset) }));
 }
@@ -329,8 +318,6 @@ async function prepareSource(asset, built, theme, signal) {
         const source = form.document ?? `<!doctype html><html data-theme="${theme}"><head><meta charset="utf-8"><meta name="darkreader-lock"><style data-adg-style>${built.css.replace(/<\/style/gi,'<\\/style')}</style></head><body>${formShell(form)}</body></html>`;
         await new Promise(resolve=>{frame.onload=resolve;frame.srcdoc=source;});
       } else {
-        // Frames from one source share CSS. Keep its sandbox document and viewport,
-        // replacing only the specimen instead of navigating for every form.
         if (form.document) {
           const parsed = new DOMParser().parseFromString(form.document, 'text/html');
           frame.contentDocument.body.replaceChildren(frame.contentDocument.importNode(parsed.querySelector('[data-adg-frame]'), true));

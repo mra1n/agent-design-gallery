@@ -1,4 +1,3 @@
-/** Installed once per page; browser collectors share these exact, synchronous primitives. */
 export function installFramePrimitives() {
   if (globalThis.__adgFramePrimitives) return;
   const normalizeText = text => text.normalize('NFC').replace(/\p{White_Space}+/gu, ' ').trim();
@@ -73,7 +72,6 @@ export function installFramePrimitives() {
     const native={button:'button',a:node.hasAttribute('href')?'link':null,input:node.type==='checkbox'?'checkbox':node.type==='radio'?'radio':node.type==='button'||node.type==='submit'?'button':'textbox',select:'combobox',textarea:'textbox',h1:'heading',h2:'heading',h3:'heading',h4:'heading',h5:'heading',h6:'heading',img:'img'};
     const role=node.getAttribute('role')??native[node.localName];
     const labelled=node.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>node.ownerDocument.getElementById(id)?.textContent??'').join(' ');
-    // Theme-independent naming evidence; AX exposure/hidden state never changes an address.
     const name=normalizeText(labelled||node.getAttribute('aria-label')||node.getAttribute('alt')||(role==='textbox'||role==='combobox'?Array.from(node.labels??[]).map(l=>l.textContent).join(' '):role?node.textContent:'')||'');
     const resource=node.localName==='svg'&&(node.hasAttribute('data-adg-icon')||node.getAttribute('aria-hidden')==='true'||!node.querySelector('text,foreignObject')&&!node.hasAttribute('role'));
     return {path,parentPath,tag:node.localName,namespace:node.namespaceURI,attributes,owners,neutral,resource,

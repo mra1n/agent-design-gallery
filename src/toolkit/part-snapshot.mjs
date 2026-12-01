@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { CliError } from '../cli-output.mjs';
 
-/** Runs only in pages contributing part evidence. */
 export async function collectPartSnapshot({ selector, tokens, scale, ref, theme }) {
   const frame = document.querySelector('[data-adg-frame]');
   let roots;
@@ -239,7 +238,6 @@ export function snapshotFindings(before, after, context = 'part') {
   return findings;
 }
 
-/** Two equal observations and an unchanged post-capture observation share one deadline. */
 export async function settlePart(read, capture, { now = () => performance.now(), wait = () => new Promise(resolve => setTimeout(resolve, 0)) } = {}) {
   const start = now();
   let previous;

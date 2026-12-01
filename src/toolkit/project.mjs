@@ -169,7 +169,6 @@ export function readGroups(directory, sources = sourceDirectories({design:direct
       throw Error('Expected groups with title and assets (relative source paths).');
     }
     for (const group of data.groups) for (const asset of group.assets) {
-      // Legacy SVGs remain browsable during staged conversion.
       if (typeof asset !== 'string' || !isSourcePath(asset.replace(/\.svg$/i, '.tsx'), sources)) {
         throw Error(`Invalid source ${asset}; use files directly in ${sourceLocations(sources)}.`);
       }

@@ -28,7 +28,6 @@ function assignSlugs(data, previousRoots) {
   const current = new Set(directories);
   const assigned = new Map(previousRoots.flatMap(root => root.projects)
     .filter(project => current.has(project.path))
-    // Upgrade the old always-hashed format on the next explicit scan.
     .filter(project => data.slugVersion === 1 || project.slug !== `${projectSlug(project.path)}-${pathHash(project.path).slice(0, 12)}`)
     .map(project => [project.path, project.slug]));
   const used = new Set(assigned.values());

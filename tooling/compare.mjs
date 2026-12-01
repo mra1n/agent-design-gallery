@@ -1,4 +1,3 @@
-// Phase mode uses an already frozen project snapshot and isolated direct/hub state.
 if (process.argv.includes('--phases')) {
   const { phaseComparison } = await import('./perf-compare.mjs');
   await phaseComparison(process.argv.slice(2));

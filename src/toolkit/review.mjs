@@ -75,8 +75,6 @@ const maxEmbedCards = 8;
 const defaultHtmlCards = 16;
 const codexEmbedByteLimit = 1_000_000;
 
-// Priority order shared by embed and capped HTML: proposed additions, additions,
-// direct changes, then inherited representatives (and, for embed, outliers).
 function selectEntries(model, comparisons, groups, limit, { outliers = true } = {}) {
   const byId = new Map([...model.sections.added, ...model.sections.changed].map(entry => [identity(entry), entry]));
   const selected = [], seen = new Set();
@@ -106,7 +104,6 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
     ...model.sections.changed.filter(entry => entry.change?.kind !== 'inherited'),
     ...model.groups.map(group => group.representative),
   ];
-  // Large refactors would otherwise inline every frame's markup into one document.
   const selected = embed ? selectEntries(model, comparisons, data.review.groups, maxEmbedCards)
     : maxFrames && full.length > maxFrames
       ? selectEntries(model, comparisons, data.review.groups, maxFrames, { outliers: false }) : full;
@@ -143,7 +140,6 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
     : '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>' };
 }
 
-/** Generate a standalone, single-theme review without starting a viewer. */
 export function review(config, values, { log = console.log, stateDirectory, launchBrowser = launch } = {}) {
   return withReviewBrowser(launchBrowser, sharedBrowser => runReview(config, values, { log, stateDirectory, sharedBrowser }));
 }
@@ -227,7 +223,6 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
   return { data: result, warnings };
 }
 
-// Project the same two-theme visual verdicts into rows before generating any report or image assets.
 export function reviewFrameChanges(config, options, { launchBrowser = launch } = {}) {
   return withReviewBrowser(launchBrowser, sharedBrowser => runFrameChanges(config, options, sharedBrowser));
 }

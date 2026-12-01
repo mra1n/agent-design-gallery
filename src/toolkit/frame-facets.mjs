@@ -1,4 +1,3 @@
-/** Rich facets attach to the existing frame walk; they never discover or walk a second DOM tree. */
 export function installInspectFacets() {
   if (globalThis.__adgInspectFacets) return;
   globalThis.__adgInspectFacets = {

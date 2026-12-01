@@ -199,8 +199,6 @@ export function patternParameters(pattern, direction) {
   return mergeParameters(pattern.parameters, pattern[direction]);
 }
 
-// Compile into the existing discrete player contract. Continuous and ambient
-// behavior has no finite pair of endpoints, so those patterns stay board/code only.
 export function patternEdge(edge, catalog, issue) {
   const { pattern: ref, ...fields } = edge;
   const selected = object(ref) && typeof ref.id === 'string' ? catalog.patterns.get(ref.id) : null;

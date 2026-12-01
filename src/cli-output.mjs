@@ -2,15 +2,6 @@ import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-/** @typedef {{argv: string[], reason: string}} NextAction */
-/** @typedef {{code: string, message: string, next: NextAction[]}} Diagnostic */
-/** @typedef {keyof typeof errorCatalog} ErrorCode */
-/** @typedef {{schemaVersion: 2, command: string, ok: boolean, data: unknown, warnings: Diagnostic[], error: Diagnostic | null}} Envelope */
-/** @typedef {{command?: string, project?: string, stateDirectory?: string, gitCause?: 'repository' | 'revision' | 'read', inspectCatalog?: boolean, inspectSources?: string[], positionals?: string[], values?: Record<string, string | string[] | boolean>, failureCode?: ErrorCode}} ErrorContext */
-/** @typedef {{json: boolean, command: string, revealKey?: boolean, stdout?: (text: string) => void, stderr?: (text: string) => void}} OutputOptions */
-
-// Recovery kinds keep the catalog declarative; actions are constructed from known operands.
-/** @satisfies {Record<string, [number, string, string]>} */
 export const errorCatalog = {
   USAGE_INVALID: [2, 'help', 'Read command arguments.'],
   CONFIG_INVALID: [2, 'check', 'Recheck after fixing configuration.'],
@@ -73,7 +64,6 @@ export const errorCatalog = {
 };
 
 export class CliError extends Error {
-  /** @param {ErrorCode} code @param {string} message @param {{data?: unknown, cause?: unknown, context?: ErrorContext, warnings?: Diagnostic[], humanReported?: boolean}} [options] */
   constructor(code, message, { data = null, cause, context = {}, warnings = [], humanReported = false } = {}) {
     super(message, { cause });
     this.name = 'CliError';
@@ -95,7 +85,6 @@ const canonicalCommands = new Set([
 ]);
 const playwrightVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).dependencies.playwright;
 
-/** Sanitize strings before either diagnostic channel; never stringify raw errors/configs. @param {string} text */
 export function sanitize(text) {
   return stripVTControlCharacters(text)
     .replace(/\b(?:adg|sdg)_[a-f0-9]{64}\b/gi, '[REDACTED]')
@@ -105,12 +94,10 @@ export function sanitize(text) {
     .replace(/([?&](?:key|token|access_token|api_key|authorization)=)[^&#\s"'<>]*/gi, '$1[REDACTED]');
 }
 
-/** @param {string} [command] */
 function helpArgv(command = 'adg') {
   return ['adg', ...(canonicalCommands.has(command) && !['adg', 'help', 'version'].includes(command) ? command.split(' ') : []), '--help', '--json'];
 }
 
-/** @param {ErrorCode} code @param {ErrorContext} [context] @returns {NextAction[]} */
 export function nextActions(code, context = {}) {
   const [, recovery, reason] = errorCatalog[code];
   if(context.inspectCatalog)return nextActions('INSPECT_UNSETTLED',{...context,inspectCatalog:false,command:'inspect',values:context.values?.['state-dir']?{'state-dir':context.values['state-dir']}:{}});
@@ -223,7 +210,6 @@ export function nextActions(code, context = {}) {
         if (sources.length) argv.push('--', ...sources);
         break;
       }
-      // Attached values preserve literal operands starting with '-'.
       for (const key of ['frame', 'fixture', 'region', 'selector', 'origin', 'viewport']) {
         if (typeof values[key] === 'string') argv.push(`--${key}=${values[key]}`);
       }
@@ -235,7 +221,6 @@ export function nextActions(code, context = {}) {
     }
     default: argv = helpArgv(context.command);
   }
-  // Redacted operands are not executable corrections; offer safe help instead.
   if (argv.some(value => sanitize(value) !== value)) return [{ argv: helpArgv(context.command), reason: 'Read command arguments without exposing credentials.' }];
   return [{ argv, reason: String(reason) }];
 }
@@ -243,11 +228,9 @@ export function nextActions(code, context = {}) {
 const ioCodes = new Set(['EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'EISDIR', 'ENOSPC', 'EROFS', 'EEXIST', 'EXDEV', 'EMFILE', 'ENFILE', 'EIO']);
 const networkCodes = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED']);
 
-/** @param {unknown} cause @param {ErrorContext} [context] @returns {{error: Diagnostic & {code: ErrorCode}, exitCode: number, data: unknown, warnings: Diagnostic[]}} */
 export function classifyError(cause, context = {}) {
   const raw = cause instanceof Error ? cause : null;
   const rawCode = raw && 'code' in raw ? String(raw.code) : '';
-  /** @type {ErrorCode} */
   let code = 'INTERNAL_ERROR';
   if (raw instanceof CliError && Object.hasOwn(errorCatalog, raw.code)) code = raw.code;
   else if (rawCode === 'EADDRINUSE') code = 'PORT_IN_USE';
@@ -263,14 +246,12 @@ export function classifyError(cause, context = {}) {
   };
 }
 
-/** @param {unknown} cause @param {ErrorCode} [fallback] */
 export function asCliError(cause, fallback = 'INTERNAL_ERROR') {
   if (cause instanceof CliError) return cause;
   const classified = classifyError(cause);
   return new CliError(classified.error.code === 'INTERNAL_ERROR' ? fallback : classified.error.code, cause instanceof Error ? cause.message : String(cause), { cause });
 }
 
-/** @param {unknown} value @returns {unknown} */
 function sanitizedValue(value) {
   if (typeof value === 'string') return sanitize(value);
   if (Array.isArray(value)) return value.map(sanitizedValue);
@@ -278,19 +259,10 @@ function sanitizedValue(value) {
   return value;
 }
 
-/** @type {AsyncLocalStorage<(text: string) => void>} */
 const humanOutput = new AsyncLocalStorage();
-/**
- * Route config/module writes in this invocation without capturing the caller's output.
- * @template T
- * @param {() => T | Promise<T>} work
- * @param {(text: string) => void} stderr
- * @returns {Promise<T>}
- */
 export async function withHumanOutput(work, stderr) {
   const originals = [process.stdout.write, process.stderr.write];
   for (const [index, stream] of [process.stdout, process.stderr].entries()) {
-    /** @param {string | Uint8Array} chunk @param {BufferEncoding | ((error?: Error | null) => void)} [encoding] @param {(error?: Error | null) => void} [callback] */
     function redirect(chunk, encoding, callback) {
       const sink = humanOutput.getStore();
       const done = typeof encoding === 'function' ? encoding : callback;
@@ -305,33 +277,25 @@ export async function withHumanOutput(work, stderr) {
   finally { [process.stdout.write, process.stderr.write] = originals; }
 }
 
-/** Preserve the active output sink while translating revision-local diagnostics. */
 export async function withHumanOutputMapping(work, transform) {
   const sink = humanOutput.getStore() ?? process.stderr.write.bind(process.stderr);
   return withHumanOutput(work, text => sink(transform(text)));
 }
 
-/** @param {OutputOptions} options */
 export function createOutput({ json, command, revealKey = false, stdout = text => { process.stdout.write(text); }, stderr = text => { process.stderr.write(text); } }) {
-  /** @param {Envelope} envelope */
   const emit = envelope => {
-    const clean = /** @type {Envelope} */ (sanitizedValue(envelope));
+    const clean =  (sanitizedValue(envelope));
     const data = envelope.data;
     if (json && revealKey && command === 'serve' && envelope.ok && data && typeof data === 'object' && 'action' in data && data.action === 'print-key' && 'key' in data && typeof data.key === 'string' && /^adg_[a-f0-9]{64}$/.test(data.key) && clean.data && typeof clean.data === 'object') {
-      // Only the explicit print-key result field is exempt; siblings and diagnostics stay sanitized.
       Object.assign(clean.data, { key: data.key });
     }
     stdout(`${JSON.stringify(clean)}\n`);
   };
-  /** @param {string} text */
   const log = text => (json ? stderr : stdout)(`${sanitize(text)}\n`);
   return {
     log,
-    /** @param {string} text */
     progress: text => stderr(`${sanitize(text)}\n`),
-    /** @param {unknown} data @param {Diagnostic[]} [warnings] */
     success(data, warnings = []) { emit({ schemaVersion: 2, command, ok: true, data: data ?? null, warnings, error: null }); },
-    /** @param {unknown} cause @param {ErrorContext} [context] */
     failure(cause, context = {}) {
       const failure = classifyError(cause, { ...context, command });
       if (json) emit({ schemaVersion: 2, command, ok: false, data: failure.data, warnings: failure.warnings, error: failure.error });

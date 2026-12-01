@@ -4,7 +4,6 @@ const javascript = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 const declaration = '^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var)\\s+';
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Lexical boundaries deliberately follow declaration lines, not parsed scopes. */
 function exportBoundaries(text, file) {
   if (!javascript.test(file)) return [];
   return text.replaceAll('\r\n', '\n').split('\n').flatMap((line, index) => {

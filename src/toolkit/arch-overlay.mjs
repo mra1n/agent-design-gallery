@@ -56,8 +56,7 @@ function flowchart(model,base,result) {
   const groups=new Map(model.subgraphs.map(g=>[g.id,g])),oldGroups=new Map((base?.subgraphs??[]).map(g=>[g.id,g]));
   const parents=groups=>new Map([...groups].flatMap(([id,g])=>g.nodes.map(child=>[child,id])));
   const parent=parents(groups),oldParent=parents(oldGroups),currentGroups=new Set(groups.keys());
-  // A subgraph referenced by an edge also has a placeholder in nodes. It is one
-  // element, including when a proposal changes that ID from a group to a node.
+  // Why: Pele emits a placeholder entry in model.nodes for edge-referenced subgraphs; deduplicate against subgraphs.
   const elements=(nodes,groups)=>new Map([
     ...[...nodes].filter(([id])=>!groups.has(id)).map(([id,value])=>[id,{kind:'node',value}]),
     ...[...groups].map(([id,value])=>[id,{kind:'subgraph',value}]),
@@ -95,7 +94,6 @@ function flowchart(model,base,result) {
 function state(model,base,result) {
   const originalNodes=new Map(model.graph.nodes.map(node=>[node.id,node])),oldNodes=new Map((base?.graph.nodes??[]).map(node=>[node.id,node]));
   const currentIds=new Set(originalNodes.keys());
-  // Graph nodes include composite states, with their direct parent and label.
   const label=node=>[node.label,...(node.description??[])].filter(Boolean).join(': ');
   for(const [id,node] of originalNodes) {
     const old=oldNodes.get(id),name=!old?'added':same([node.label,node.description,node.parentId,node.shape,node.isGroup],[old.label,old.description,old.parentId,old.shape,old.isGroup])?null:'changed';
@@ -129,7 +127,6 @@ function sequence(model,base,result) {
     node.box=box;if(box)box.actorKeys.push(id);
     model.actors.set(id,node);
   });
-  // Rebuild neighbor links after appending ghost participants.
   const actors=[...model.actors];actors.forEach(([,actor],i)=>{actor.prevActor=actors[i-1]?.[0];actor.nextActor=actors[i+1]?.[0];});
   for(const [id,name] of result.nodes)addClass(model.actors.get(id),'classes',name);
   const all=model.messages,isMessage=m=>m.from!==undefined&&m.to!==undefined&&typeof m.message==='string';
@@ -170,7 +167,7 @@ function sequence(model,base,result) {
   for(const entries of [model.createdActors,model.destroyedActors])for(const [id,index] of entries)entries.set(id,positions.get(String(index))??index);
 }
 function overlayModels(current,base=null) {
-  // Pele brands parse models internally. Consume the current model to keep that brand.
+  // Why: Pele brands parse models internally, so mutate the current model in place to preserve its brand.
   const result={model:current,nodes:new Map(),edges:new Map(),changes:[],classes:[]};
   if(!['flowchart','state','sequence'].includes(current.type)||base&&base.type!==current.type) {
     result.unsupported=`Proposal overlays are unsupported for ${base&&base.type!==current.type?'a change of diagram type':current.type}.`;return result;

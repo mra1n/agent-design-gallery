@@ -13,8 +13,6 @@ function inventoryMoves(rows, renames, complete) {
     added = rows.filter((r) => r.status === 'added');
   const paired = new Map(),
     consumed = new Set();
-  // Git source rename plus stable frame name wins even when several sources use that name.
-  // Otherwise a name must occur only once in each complete endpoint inventory.
   const afterById = new Map(added.map((r) => [JSON.stringify([r.source, r.frame]), r]));
   for (const old of removed) {
     const next = afterById.get(JSON.stringify([renames.get(old.source), old.frame]));
@@ -43,8 +41,6 @@ function inventoryMoves(rows, renames, complete) {
 export async function structuralChanges(config, options) {
   const started = performance.now();
   const inputs = await prepareImpactInputs(config, options);
-  // An immutable documentation-only range outside both design and architecture trees
-  // has identical source inputs. Config imports and the effective capture policy still count.
   const endpoints = [inputs.session.before, inputs.session.after];
   const policy = ({ config: c }) =>
     canonicalBytes({
@@ -174,8 +170,6 @@ export async function structuralChanges(config, options) {
             if (sides[0].code.get(file)?.part(part) === sides[1].code.get(file)?.part(part)) continue;
             if (sides[1].feature(file) === sides[1].feature(source)) direct = true;
           }
-          // Generated values or a local unexported helper can change the individual
-          // frame while the JSX at its call site stays the same. Ignore sheet-wide CSS.
           const ownChanged = changedPaths.has(source);
           if (ownChanged && !causes.size && (source.endsWith('.mmd') || localFrame(old) !== localFrame(current)))
             direct = true;

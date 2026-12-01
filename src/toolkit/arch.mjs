@@ -43,8 +43,6 @@ export function sidecar(text = '') {
   return {owners,ownerLines,status,body,problems};
 }
 
-// Preserve newlines and statement delimiters while masking quoted labels and comments.
-// This catches same-line statements without treating words in labels as commands.
 function statements(text) {
   let quote = '', comment = false, masked = '';
   for (let i=0;i<text.length;i++) {
@@ -69,7 +67,6 @@ export function inspectArch(text, maxEdges = 30) {
     const line=clean.slice(0,match.index+match[0].length).split('\n').length;
     add('ARCH_PAINT_FORBIDDEN', `Painting statement ${match[1]} at line ${line}; paint comes from tokens`, line);
   }
-  // Inspect configuration keys without interpreting words inside prose or values.
   const configRegions=[...text.matchAll(/%%\{[\s\S]*?\}%%/g), ...text.matchAll(/^---\r?\n[\s\S]*?\r?\n---/g)];
   for (const region of configRegions) for(const token of region[0].matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_][\w-]*/g)) {
     const after=region[0].slice(token.index+token[0].length);
@@ -83,7 +80,7 @@ export function inspectArch(text, maxEdges = 30) {
   let model;
   try {
     model=parse(text);
-    // The state graph flattens composite states; relations contains only root edges.
+    // Why: Pele's state model puts only root edges in relations, whereas graph.edges flattens composite states.
     const count=(model.type==='state' ? model.graph.edges :
       [model.edges,model.relations,model.messages,model.relationships,model.rels,model.graph?.edges,model.links].find(Array.isArray)??[]).length;
     if(count>maxEdges) add('ARCH_EDGE_LIMIT', `${count} edges/messages exceeds check.archMaxEdges (${maxEdges})`);
@@ -101,7 +98,6 @@ export function inspectArch(text, maxEdges = 30) {
       }};
       visit(model.rootDoc);
     }
-    // Keep assignments to unresolved IDs visible to the vocabulary check, too.
     for(const match of clean.matchAll(/(?:^|[;\n])[ \t]*class[ \t]+[^ \t;\r\n]+[ \t]+([^;\r\n]+)/g))addClass(match[1]);
     for(const name of classes)if(!vocabulary.includes(name))add('ARCH_CLASS_INVALID', `${reserved.includes(name)?'Reserved':'Unknown'} class ${name}; vocabulary: ${vocabulary.join(', ')} (added, removed, changed are reserved)`);
   }
@@ -122,7 +118,6 @@ const fallback = {
 };
 const roles = {waiting:'warning',temporary:'warning',done:'success',stopped:'danger',gap:'danger',uncertain:'text-tertiary'};
 export function archStyles() {
-  // Defaults live on :root before project tokens, so tokens may override either theme.
   const defaults=theme=>vocabulary.map(name=>`--arch-${name}:${roles[name]?`var(--${roles[name]}, ${fallback[name][theme]})`:fallback[name][theme]};`).join('');
   const shape=':is(rect,path,polygon,circle,ellipse)';
   return `:root{${defaults(0)}}:root[data-theme="dark"]{${defaults(1)}}
@@ -134,9 +129,7 @@ ${marks.map(name=>`.pele-node.${name}>${shape}{stroke:var(--arch-${name});stroke
 .arch-key.experimental .arch-swatch{border:2px dashed var(--arch-color);background:transparent}.arch-key.temporary .arch-swatch{border:2px dotted var(--arch-color);background:transparent}.arch-key.gap .arch-swatch{border-width:2.5px;background:transparent}`;
 }
 
-// Pele is synchronous. Collect its exact width requests, measure them together in
-// Chromium with both project font stacks, then render the model with those widths.
-// Keep the model boundary separate so a future Git overlay can supply a model.
+// Why: Pele's Node renderer is synchronous, so collect its text-width requests and measure them in Chromium first.
 export async function renderArch(model, tokenSource, {browser: suppliedBrowser} = {}) {
   const requests=new Map(),measured=new Map();
   const key=(text,size,style)=>JSON.stringify([text,size,style]);
@@ -201,8 +194,6 @@ export async function buildArch(config,file,{snapshot,model:overlayModel,browser
   return {frames:[frame],css,cssAfterTokens,imports:[],dependencies};
 }
 
-// Executed in the same Chromium page as ordinary frame checks. Bounds are in
-// screen coordinates, including every nested SVG transform and the actual fonts.
 export function inspectArchLabels() {
   const problems=[];
   for(const node of document.querySelectorAll('.pele-node')) {

@@ -13,7 +13,6 @@ export function canonicalBytes(value) {
   return JSON.stringify(normalize(value));
 }
 
-/** Resolved design-capture policy; implementation compare hooks are never invoked. */
 export function capturePolicy(config) {
   return { initialViewport: { width: 1600, height: 1200 }, reducedMotion: 'reduce',
     locale: 'en-US', timezone: 'UTC', animations: 'disabled', caret: 'hide', diff: config.diff };
@@ -34,7 +33,6 @@ export function architectureConfig(config) {
 }
 
 export function architectureProjection({ source, sidecar, tokens, config }) {
-  // null sidecar and an empty present file are deliberately different inputs.
   const identity = value => value == null ? null : Buffer.from(value).toString('base64');
   return canonicalBytes({ source: identity(source), sidecar: identity(sidecar), tokens: identity(tokens), config: architectureConfig(config) });
 }
@@ -44,9 +42,6 @@ export function equalProof(before, after, kind, tokenMode, explain) {
   return { kind, version: 1, tokenMode, ...(explain ? { projection: indexDigest(before) } : {}) };
 }
 
-/** Compare an exact document as its shared style bytes and remaining document bytes.
- * The fixed builder boundary makes this equivalent to whole-document equality.
- * Keep large style strings out of per-frame JSON serialization. */
 export function entryProjection(built, policy) {
   const styles = new Map(), policyBytes = canonicalBytes(policy);
   return (frame, theme, reach) => {
@@ -66,7 +61,6 @@ export function equalEntryProof(before, after, explain) {
     ...(explain ? { projection: indexDigest(before.canonical()) } : {}) };
 }
 
-/** Both validated endpoints refer to the same deterministic content entry. */
 export function sharedEntryProof(built, frame, theme, policy, reach, explain) {
   return { kind: 'materialized_inputs_equal', version: 1, tokenMode: reach.mode,
     ...(explain ? { projection: indexDigest(materializedProjection(built, frame, theme, policy, reach).bytes) } : {}) };

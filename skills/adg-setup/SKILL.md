@@ -125,7 +125,7 @@ Frame authoring rules (`docs/asset-rules.md#states-frame-names-and-fidelity`):
 
 ### Step 5: Wire project agent instructions
 
-Add a concise ADG section to the repository's `AGENTS.md` (or `CLAUDE.md`) linking the public ADG docs, naming the project's `design/implementation.json` and check command (`adg check --read-only --json`), and directing UI tasks to the `adg-design` skill. Keep project-specific visual direction, declared forms, exceptions, and gaps in a short local design doc (see ADG's own `docs/design.md` as an example) with no duplicated counterpart tables.
+Add a concise ADG section to the repository's `AGENTS.md` (or `CLAUDE.md`) linking the public ADG docs, naming the project's `design/implementation.json` and check command (`adg check --read-only --json`), recording any non-codeable exceptions or approval rules, and directing UI tasks to the `adg-design` skill. Keep `design/` sources, `design/implementation.json`, and `AGENTS.md` authoritative—do not create a separate `docs/design.md` prose file unless the project explicitly wants one.
 
 ## Track C: Existing `design/` library (governance and motion)
 

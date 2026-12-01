@@ -203,8 +203,7 @@ export function collectViewerElements(shell, { projectSource, assetPath, frame, 
     const node = domNodes[i], input = inputs[i], idRow = assigned[i];
     const parentBoundary = boundaries.get(input.parentPath) ?? null;
     boundaries.set(input.path, parentBoundary);
-    // Ancestor opacity/display and each overflow axis apply to the whole subtree.
-    // Visibility can be overridden lower down, so test it on the hit itself.
+    // Why: CSS visibility can be overridden on descendants, unlike ancestor display:none, opacity:0, or overflow clipping.
     const inherited = clips.get(input.parentPath) ?? origin;
     if (inherited === false) { clips.set(input.path, false); continue; }
     const style = styleFor(node);

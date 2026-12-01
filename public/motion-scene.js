@@ -4,7 +4,6 @@ export const nativeTextEntry = 'textarea,input:is(:not([type]),[type="text" i],[
 
 const paintGuard = '*,*::before,*::after {animation:none!important;transition:none!important;caret-color:transparent!important} [data-player-text-entry]:read-write {caret-color:auto!important}';
 
-// Only the viewer writes to the document. Parse in an inert template before attachment.
 export async function createStage(parent) {
   const frame = document.createElement('iframe');
   frame.title = 'Transition specimen';

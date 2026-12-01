@@ -10,8 +10,7 @@ const key = (source, frame) => JSON.stringify([source, frame]);
 
 async function sourceHistory(repository, head, since, after) {
   if (!head) return [];
-  // Sort by committer time before asking Git for file names in bounded batches.
-  // First-parent traversal alone can contain commits with out-of-order clocks.
+  // Why: Git --first-parent log can return commits with out-of-order committer clocks, so sort by committer time explicitly.
   const log = await git(repository, 'log', '--first-parent', '-z', '--format=%H%x00%P%x00%ct%x00%s',
     ...(since ? [since + '..' + head] : [...(after ? ['--since-as-filter=@' + Math.floor(after / 1000)] : []), head]),
     '--');
@@ -136,8 +135,6 @@ async function diffSources({ config, repository, trees, commit, before, after, c
       const [old, next] = await Promise.all([signature(original), signature(current)]);
       return old === next ? [] : [{ frame: 'default', status: !old ? 'added' : !next ? 'removed' : 'changed' }];
     }
-    // Evaluate the old entry with new shared inputs. Changed files inside the
-    // feature stay on their respective sides. Old-only imports remain resolvable.
     const local = new Set(direct);
     const old = before.has(file) && after.has(file) ? trees.files({
       has: name => local.has(name) ? before.has(name) : after.has(name) || before.has(name),
@@ -259,7 +256,6 @@ export async function recentFrames({ config, state, offset, week, latest, scope,
         commit.files ??= names.get(commit.sha) ?? [];
         const candidates = [...new Set(commit.files.map(candidate).filter(Boolean))];
         if (!candidates.some(allowed)) continue;
-        // Retain other paths in this commit when they could be former locations.
         const [before, after] = await Promise.all([trees.tree(commit.base), commit.sha ? trees.tree(commit.sha) : trees.working()]);
         const relevant = candidates.filter(file => allowed(file) ||
           before.has(path.join(repository, file)) && !after.has(path.join(repository, file)));

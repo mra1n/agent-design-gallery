@@ -9,7 +9,6 @@ export function orderAuthoredIn(locations, preferred) {
     .sort((a, b) => rank(a.source) - rank(b.source) || compareNames(a.source, b.source) || a.line - b.line);
 }
 
-/** Literal candidates, not source attribution: search only this build's code/data closure. */
 export function textAuthoring(config, source, built) {
   const root = realpathSync(config.root), design = realpathSync(config.design);
   const files = [...new Set([source, ...built.dependencies.map(file => path.relative(root, path.isAbsolute(file) ? realpathSync(file) : path.join(design, file)).split(path.sep).join('/'))])]

@@ -1,7 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { CliError } from '../cli-output.mjs';
 
-// Pipe through the owning server, preserving streaming and backpressure.
 export function proxy(request, response, port, pathname, viewerBase, onDiagnostic) {
   return new Promise(resolve => {
     const headers = { ...request.headers, host: `127.0.0.1:${port}` };

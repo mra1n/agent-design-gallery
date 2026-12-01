@@ -140,7 +140,6 @@ async function migrateService(values, { home, run, nodePath, cliPath, uid, outpu
   }
 }
 
-// Overrides keep launchctl and the user's LaunchAgents directory out of contract checks.
 export async function service(action, values = {}, {
   platform = process.platform, home = homedir(), run = execute,
   nodePath = process.execPath, cliPath = fileURLToPath(new URL('./cli.mjs', import.meta.url)),
@@ -189,7 +188,7 @@ export async function service(action, values = {}, {
     for (let attempt = 0;; attempt++) {
       try { return await run('/bin/launchctl',['bootstrap',domain,agentFile]); }
       catch (cause) {
-        // launchd can still be releasing the previous job after bootout returns.
+        // Why: macOS launchd can still be releasing the previous job asynchronously after launchctl bootout returns (errno 5).
         if (previous === null || cause.code !== 5 || attempt === 5) throw cause;
         await delay(100 * 2 ** attempt);
       }

@@ -27,7 +27,6 @@ function intersects(a, b) {
 function nearestPlaySlot(area, anchor, size, blocked) {
   const maxX = area.x + area.width - size, maxY = area.y + area.height - size;
   if (maxX < area.x || maxY < area.y) return;
-  // A closest free position is either aligned with the anchor or flush with an edge.
   const xs = [Math.max(area.x, Math.min(anchor.x, maxX)),
     ...blocked.flatMap(box => [box.x - size, box.x + box.width])].filter(x => x >= area.x && x <= maxX);
   const ys = [Math.max(area.y, Math.min(anchor.y, maxY)),
@@ -81,7 +80,6 @@ export function placePlayButton(card, content, size, viewport, toolbars = []) {
   if (overlay) return { ...overlay, outside: false };
 }
 
-// Work entirely from the indexed edge summaries and measured frame references.
 export function prototypeFlows(edges, frames, relative) {
   const nodes = new Map();
   const links = [];
@@ -111,7 +109,6 @@ export function prototypeFlows(edges, frames, relative) {
     }
     const flow = nodes.get(seed).flow;
     const projectedStart = flow && frameKey(relative(flow.start.source), flow.start.frame);
-    // A scope can omit the start. Use the first available root, then authored order.
     const start = members.includes(projectedStart) ? projectedStart : members.find(id => !nodes.get(id).incoming.length) ?? seed;
     const ranks = new Map([[start, 0]]);
     const traverse = root => {
@@ -158,8 +155,6 @@ function groupLinks(links, endpoint) {
   return groups;
 }
 
-// Order the side ports and elbows together so neighboring routes do not run
-// along the same card edge or share an arrowhead.
 function placePorts(links, positions, linksByColumn, side) {
   const outgoing = side === 'from';
   for (const [id, endpoints] of groupLinks(links, link => link[side])) {

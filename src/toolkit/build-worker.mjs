@@ -64,7 +64,7 @@ parentPort.on('message', async ({ id, config, name, type }) => {
       ...(config.overlay?{baseBlob:built.baseBlob}:{}), imports: built.imports, dependencies, dependencyHashes }, esm: built.esm, heapBytes: process.memoryUsage().heapUsed });
   } catch (error) {
     const diagnostics=error.errors ?? error.cause?.errors ?? [];
-    // esbuild's onLoad error keeps transform diagnostics under detail.errors.
+    // Why: esbuild wraps onLoad transform errors under error.errors[].detail.errors rather than top-level location.
     const location=diagnostics.find(item=>item.location)?.location ?? diagnostics.find(item=>item.detail?.errors?.[0]?.location)?.detail.errors[0].location;
     if (!shuttingDown) parentPort.postMessage({ id, error: { message: error.message, stack: error.stack, code: error.code, context:error.context, location }, heapBytes: process.memoryUsage().heapUsed });
   }

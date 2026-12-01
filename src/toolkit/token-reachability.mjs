@@ -15,7 +15,6 @@ function forms(text) {
   const css = decodeCssEscapes(text), html = decodeHTML(text);
   return [...new Set([text, css, html, decodeCssEscapes(html), decodeHTML(css)])];
 }
-// Decoding only adds candidates; raw spellings, text and inactive rules still participate.
 const identifiers = text => [...new Set(forms(text).flatMap(value => [...value.matchAll(/--[\p{L}\p{N}_-]+/gu)].map(match => match[0])))];
 
 function unbalancedVar(value) {
@@ -32,7 +31,6 @@ function unbalancedVar(value) {
   return stack.includes(true);
 }
 
-/** Conservative names/declarations (including absence), shared by candidates and later proofs. */
 export function tokenReachability(document, tokenSource, theme) {
   return reachability(identifiers(document).sort(), tokenSource, theme);
 }

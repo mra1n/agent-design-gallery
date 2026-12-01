@@ -153,8 +153,6 @@ export default Object.assign({}, __base, { createElement });
   return undefined;
 }
 
-// Package specifiers written in design sources and kit roots, used to seed the
-// first vendor build so later sources rarely need another generation.
 function projectPackageSpecifiers(config, physicalRoot, base) {
   const found = new Set();
   const pattern = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
@@ -168,7 +166,6 @@ function projectPackageSpecifiers(config, physicalRoot, base) {
       if (!/\.[cm]?[jt]sx?$/.test(entry.name) || /\.d\.[cm]?ts$/.test(entry.name)) continue;
       for (const [, specifier] of readFileSync(file, 'utf8').matchAll(pattern)) {
         if (specifier.startsWith('.') || !matchesAllowedPackage(specifier, config.kit.packages)) continue;
-        // Asset subpaths (SVG, CSS, JSON) stay in the source bundler.
         if (/\.(?![cm]?js$)[a-z0-9]+$/i.test(specifier) || specifier.includes('?')) continue;
         found.add(specifier);
       }
@@ -199,8 +196,6 @@ export const reactAdapter = {
   vendorEnvironment,
 
   esbuildOptions() {
-    // Keep JSX source locations for diagnostics and Frame declarations. ADG's
-    // jsxDEV wrapper creates production elements using jsx/jsxs.
     return { jsx: 'automatic', jsxImportSource: 'react', jsxDev: true,
       define: { 'process.env.NODE_ENV': '"production"' } };
   },
@@ -232,8 +227,7 @@ export function Icon(props: IconProps): any;
     externalPackages = true,
   }) {
     const urls = resolveReactUrls(physicalRoot);
-    // React's CommonJS entrypoints select their implementation synchronously.
-    // Prime the same modules that ESM imports and external require calls use.
+    // Why: React's CJS entrypoints select prod vs dev synchronously from process.env.NODE_ENV on first require.
     const requireReact = createRequire(urls.react);
     const nodeEnv = process.env.NODE_ENV;
     try {
@@ -255,8 +249,6 @@ export function Icon(props: IconProps): any;
       await read(packageJson, 'utf8');
     }
 
-    // React imports inside design sources, kit UI files and packages resolve to
-    // ADG's wrappers so kit boundaries stay marked; shared by the vendor build.
     const resolveReact = args => {
       if (args.namespace === 'adg-kit') {
         if (REACT_PACKAGE_SPECIFIERS.has(args.path) && urls[args.path]) {
@@ -287,15 +279,10 @@ export function Icon(props: IconProps): any;
     };
     const loadKitModule = args => kitModule(args.path, urls);
 
-    // Allowed npm packages come from the thread's vendor build (see vendor.mjs)
-    // instead of being re-bundled and re-evaluated by every source build.
-    // Non-JavaScript package files (SVG, CSS, JSON) still go through esbuild.
     const vendorSpecifiers = new Set();
-    // esbuild loads files concurrently; keep imported stylesheets in bundle
-    // (import) order so their cascade does not depend on load timing.
+    // Why: esbuild loads plugins concurrently, so replay CSS imports in metafile import-graph order for deterministic cascade.
     const cssImports = new Map();
     const collectCss = metafile => {
-      // Walk the import graph from the entry in source order (empty CSS modules are absent from outputs).
       const inputs = metafile.inputs, imported = new Set(Object.values(inputs).flatMap(input => input.imports.map(item => item.path)));
       const order = [], seen = new Set();
       const visit = name => {

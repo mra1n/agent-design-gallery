@@ -18,7 +18,7 @@ import { boardElement, createFrameCards, frameKey, placePlayButton, playButton, 
 import { createArranger } from './arrangement.js';
 const arranger = createArranger();
 window.addEventListener('pagehide',()=>arranger.close());
-// ARC's gallery layout and camera model, decoupled from its React runtime.
+// License: Adapted from ARC's MIT License gallery layout and camera model.
 const $ = (selector) => document.querySelector(selector);
 const copyTimers = new WeakMap();
 function flashCopied(button) {
@@ -945,7 +945,6 @@ function setFrameFilter(value, focus = true, loadCanvas = true) {
   closeFilterMenu();
   if (value !== frameFilter) {
     viewGeneration++;
-    // Discard queued work belonging to cards on the outgoing derived board.
     queued = queued.filter(entry => {
       if (entry.derived === undefined) return true;
       if (cache.get(entry.key) === entry) cache.delete(entry.key);
@@ -1311,7 +1310,6 @@ function fitWorld(area, data) {
 function frame(box, padding = 0) {
   const target=box===world?'all':groups.includes(box)?'group':'selection';
   for(const name of ['all','group','selection']) $("#zoom-fit-"+name).setAttribute('aria-current',String(name===target));
-  // Fit is a discrete camera placement. Its viewport is already settled.
   clearTimeout(idleTimer);
   moving = false;
   window.__adg.ready = false;
@@ -1406,8 +1404,6 @@ function ensureImage(a, p) {
   return e;
 }
 function pump() {
-  // New vector parsing/decoding waits until the gesture settles. Existing exact
-  // raster previews continue to move with the camera during interaction.
   if(moving || loading >= 3 || !queued.length)return;
   if (frameFilter === 'all') queued.sort((a,b)=>Number(visible(b.asset))-Number(visible(a.asset))||
     Math.hypot(view.x+(a.asset.x+a.asset.width/2)*view.scale-width/2,view.y+(a.asset.y+a.asset.height/2)*view.scale-height/2)-
@@ -1431,7 +1427,6 @@ async function loadPreview(e) {
     if(e.asset.hash&&asset.hash!==e.asset.hash)throw Object.assign(Error('Preview superseded'),{name:'AbortError',waitForRevision:true});
     if(restore)persistSource(asset,theme);
     while(moving)await new Promise(resolve=>setTimeout(resolve,16));
-    // Yield the parse/serialization task to pending input before starting it.
     await (globalThis.scheduler?.yield?.()??new Promise(resolve=>setTimeout(resolve,0)));
     local=true;
     return imageURL(asset,e.part,source=>{
@@ -1460,8 +1455,6 @@ async function loadPreview(e) {
       url=keyURL(address);
       try {await decode(url)}
       catch(failure) {
-        // A disk LRU eviction after the manifest is a cache miss. dataFetch also
-        // preserves the normal unauthorized flow if an access key was rotated.
         const response=await dataFetch(address);
         if(response.ok){local=true;url=URL.createObjectURL(await response.blob());await decode(url);}
         else if(response.status===404){url=await generated(true);await decode(url);}
@@ -1488,8 +1481,6 @@ async function drawCardPreview({ asset, part }, canvas) {
     canvas.dataset.preview = 'unavailable';
     canvas.after(boardElement('span', 'view-board-status', 'Preview unavailable'));
   };
-  // A direct derived-board link initially has a source inventory. Measure only
-  // sources whose cards enter view until the user opens the full canvas.
   const theme = effectiveTheme, generation = viewGeneration;
   if (part.id === undefined) {
     try {
@@ -1546,7 +1537,6 @@ function thumbnail(e, upgrade = false) {
   return c;
 }
 function placements(a) { return a.shown.map(part => ({ part, x: a.x, y: a.y })); }
-// Rasterize the screen-space dots once instead of submitting thousands of arcs per frame.
 let backgroundKey;
 function drawBackground() {
   const color = backgroundColor(), key = `${width}|${height}|${dpr}|${color}|${palette.dot}`;
@@ -1595,8 +1585,6 @@ function draw() {
     endDrawing?.(); return;
   }
   const displayed = manifest?.renderTheme === effectiveTheme ? inspection ? [inspection] : assets : [];
-  // Keep a margin around a settled drawing. Pans can move that
-  // retained Canvas layer without replaying or resampling the entire scene.
   const dx = view.x - (drawingView?.x ?? 0), dy = view.y - (drawingView?.y ?? 0);
   const reuse = !drawingDirty && drawingView?.scale === view.scale &&
     Math.abs(dx) <= drawingMargin && Math.abs(dy) <= drawingMargin;
@@ -2286,7 +2274,6 @@ async function applyManifest(data, force = false) {
   const order = data.assets.map((_, i) => i);
   if (streaming && data.view && data.metadataTheme === versionTheme &&
       data.assets.length && data.assets.every(a => a.layout)) {
-    // The cached frame bounds determine placement without loading the much larger hit maps.
     const outlines = data.assets.map(a => decorateMetadata(a, a.layout));
     if (data.scope === 'all' && data.tokenBoard && !tokenHeight)
       boardLayer.tokens(data.tokenBoard, height => { tokenHeight = height; });
@@ -2304,8 +2291,6 @@ async function applyManifest(data, force = false) {
       priority.set(item.path, Math.min(priority.get(item.path) ?? Infinity, distance));
       if (x < width && x+w > 0 && y < height && y+h > 0) candidates.push({item,distance});
     }
-    // Start the actual cached images while their interaction metadata is in flight.
-    // Reuse the same bounded queue when the corresponding specimens are published.
     const primed = new Set();
     for (const {item} of candidates.sort((a,b) => a.distance-b.distance)) {
       const crop = item.previewCrop ?? item.shown[0];
@@ -2345,7 +2330,6 @@ async function applyManifest(data, force = false) {
   }
   let completed=results.filter(Boolean).length;
   if(streaming&&completed&&completed<data.assets.length)publish();
-  // Let the server build the next sources while the browser measures this batch.
   const prefetched = new Map();
   let fetchIndex = 0;
   function prefetch() {
@@ -2355,7 +2339,7 @@ async function applyManifest(data, force = false) {
       const source = asset.metadataRefs?.[versionTheme]
         ? readSourceMetadata(asset, versionTheme, signal)
         : fetchSource(asset, versionTheme, signal);
-      source.catch(() => {}); // A superseded refresh can abandon this lookahead.
+      source.catch(() => {});
       prefetched.set(i, source);
     }
   }
@@ -2395,8 +2379,6 @@ async function applyManifest(data, force = false) {
   for(const key of metadataCache.keys())if(!live.has(key))metadataCache.delete(key);
   manifest = { ...data, assets: results, relationships:relationshipGraph(data,results), renderTheme: versionTheme };
   tokenManifest = null;
-  // Early streamed worlds can use a much larger camera scale. Discard those
-  // raster intermediates so the completed world starts at its exact final scale.
   if(streaming&&publishedCount)for(const entry of cache.values()){delete entry.bitmap;delete entry.bitmapScale;}
   catalog = null;
   derivedLanding = false;
@@ -2583,7 +2565,6 @@ async function applyFixture() {
   else if(state.camera==='selection') frame(currentItem(),24);
   else frame(world);
   if(state.scale && state.camera!=='origin') zoom(state.scale);
-  // Fixtures retain a useful Back button just as a user navigating from the overview would.
   if(state.asset){history=[{view:fitView(world,fitArea(width,height,state.sidebar,false)),active:null,selected:null,selectedId:null,selectedForm:null,inspection:null,inspector:false}];$("#back").disabled=false}
   if(state.menu){positionZoomMenu();$("#"+state.menu).showPopover()}
   if(state.dialog) $("#"+state.dialog).showModal();

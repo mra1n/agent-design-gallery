@@ -42,7 +42,6 @@ function mappingBuild(facts) {
     owners: frame.parts.map(part => ({ source: part.source, export: part.part })) })) };
 }
 
-/** Candidate queries and operation-local fresh-input proofs for exact Git endpoints. */
 export async function impact(config, values, { log = console.log, openIndex = openProjectIndex, prepareInputs = prepareImpactInputs, consume, tolerateSourceFailures = false } = {}) {
   const started = performance.now(), themes = themesFor(values);
   const timings = { prepareMs: 0, indexMs: 0, materializeMs: 0, proofMs: 0, queryMs: 0, generationMs: 0, totalMs: 0 };
@@ -184,7 +183,6 @@ export async function impact(config, values, { log = console.log, openIndex = op
       const validated = await view.index.mappings({ map: view.map, mappingIndices: indices, selected: failedSources.size ? [...view.facts.keys()] : undefined,
         getBuild: source => {
           const facts = view.facts.get(source);
-          // Mapping validators expect design-relative marker provenance.
           const built = mappingBuild(facts);
           for (const frame of built.frames) for (const owner of frame.owners) owner.source = slash(path.relative(view.config.design, path.join(view.config.root, owner.source)));
           return built;
@@ -205,7 +203,6 @@ export async function impact(config, values, { log = console.log, openIndex = op
       for (const binding of validated.bindings) {
         const target = binding.design, facts = view.facts.get(target.source);
         if (!facts) continue;
-        // A stale locator does not erase the resolvable declared source/part scope.
         const part = target.part && facts.parts.includes(target.part) ? target.part : null;
         const boundFrames = (target.frames ?? binding.frames).filter(name => facts.frames.some(frame => frame.name === name));
         seed(view, 'mapping', target.source, { part, frames: boundFrames, pointer: binding.pointer, pathIndexes });

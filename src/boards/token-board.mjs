@@ -188,7 +188,6 @@ export function tokenBoard(source, css, { projectName = 'Design library', patter
     }) + cards.notAdopted));
   }
   const body = `<main data-adg-board>${boardHeader({ title: 'Tokens', projectName, layer: 'Tokens', number: 1, sourceCount: 1, frameCount: tokens.light.size, countLabel: 'tokens' })}${sections.join('')}</main>`;
-  // Scope project tokens to the board so a DOM overlay never changes viewer chrome.
   const declarations = values => [...values].map(([name, value]) => `${name}:${value};`).join('\n');
   const scopedTokens = `[data-adg-board]{${declarations(tokens.light)}}
 :where([data-theme="dark"]) [data-adg-board], [data-adg-board][data-theme="dark"]{${declarations(tokens.dark)}}`;

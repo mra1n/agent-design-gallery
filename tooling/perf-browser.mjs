@@ -4,7 +4,6 @@ import path from 'node:path';
 import os from 'node:os';
 import { traceSummary } from './perf-metrics.mjs';
 
-// Installed by the benchmark only; normal viewers never create this sink.
 export function installTiming() {
   if (window.top !== window) return;
   performance.setResourceTimingBufferSize(50000);
@@ -89,7 +88,6 @@ export async function measureNavigation(page, {url, reload=false, traceFile, scr
       const done=new Promise(resolve=>cdp.once('Tracing.tracingComplete',resolve));
       await cdp.send('Tracing.end');await done;
       const trace={traceEvents};await writeFile(traceFile,JSON.stringify(trace));
-      // NavigationStart is in the same monotonic clock as trace events.
       const nav=traceEvents.find(e=>e.name==='navigationStart'&&e.args?.data?.documentLoaderURL===url)??traceEvents.find(e=>e.name==='navigationStart');
       result.trace={file:path.basename(traceFile),navigationStartUs:nav?.ts,complete:traceSummary(trace),
         firstContent:nav?traceSummary(trace,nav.ts,nav.ts+result.marks['first-content'].at*1000):null};

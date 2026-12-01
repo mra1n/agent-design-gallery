@@ -1,7 +1,5 @@
 import { launch } from './browser.mjs';
 
-// A worker owns one lazy measurement browser. Each lease closes its pages itself;
-// only the idle timer or worker shutdown closes the shared browser process.
 export function createArchBrowser({launchBrowser = launch, idleMs = 30000} = {}) {
   let pending, timer, active = 0, closed = false, disposing = Promise.resolve();
   function dispose() {

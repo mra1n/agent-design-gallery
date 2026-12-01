@@ -1,4 +1,3 @@
-/** The same comparator runs in Node tests and as a browser function handle. */
 export function pixelComparator() {
   const color = (image, offset) => image.data[offset + 3] === 0 ? [0, 0, 0, 0] : [...image.data.subarray(offset, offset + 4)];
   const delta = (a, b) => Math.max(...a.map((value, channel) => Math.abs(value - b[channel])));

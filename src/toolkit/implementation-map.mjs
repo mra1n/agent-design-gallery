@@ -59,7 +59,6 @@ export async function loadImplementationMap(config) {
   return { ...parseImplementationMap(text), file, source: relative(config, file), present: true, inputHash: indexDigest(text), locations: jsonLocations(text) };
 }
 
-/** Expands only the selector prefix; escaping symlinks are rejected, not followed. */
 export async function implementationFiles(config, selector) {
   const root = await realpath(config.root);
   const output = path.resolve(root, path.relative(config.root, config.output ?? path.join(config.root, 'output/design')));

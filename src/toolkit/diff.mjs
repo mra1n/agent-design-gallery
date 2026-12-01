@@ -25,7 +25,6 @@ const safeName = name => encodeURIComponent(name).replace(/\./g, '%2E');
 const classNames = ['imperceptible', 'antialiasing', 'boundary_bleed', 'bitmap_resampling', 'other'];
 const allThemes = ['light', 'dark'];
 
-/** Git owns direct changes; impact reasons own inherited cause sets when available. */
 function reviewChange(row, inputs, built, selection = null) {
   const changed = new Set((inputs.changes ?? []).flatMap(change => [change.before, change.after]).filter(Boolean));
   const sides = [inputs.before, inputs.after ?? inputs.before];
@@ -90,11 +89,11 @@ async function capturePair(browser, row, theme, scale, context, cachedTheme, { p
     try { return await observe(page); }
     catch (error) {
       if (!browser.isConnected()) throw error;
-      // A failed observation leaves the loaded frame eligible for capture.
       return null;
     }
   };
   try {
+    // Why: Unpooled captures open a fresh browser context so Chromium image resampling state cannot leak across frames.
     page ??= await browserTask(browser, () => browser.newPage(captureOptions(scale)));
     if (observe && row.before && row.after) {
       await load(page, row.before, theme);
@@ -134,7 +133,6 @@ async function capturePair(browser, row, theme, scale, context, cachedTheme, { p
   }
 }
 
-// Normalize decoded screenshot pixels before hashing so PNG encoding does not affect matching.
 async function renderFingerprints(browser, candidates, theme, scale, cachedTheme, concurrency) {
   const fingerprints = new Map();
   const failures = await runBrowserJobs(candidates, concurrency, async row => {
@@ -173,7 +171,7 @@ async function comparePair(browser, pair, thresholds, context, includeDifference
         if (result.needsIsolation) {
           await compare.dispose();
           const isolated = await isolateParent(pair, context);
-          // Reloading the parent replaces the document and its function handle.
+          // Why: Reloading the parent document invalidates the existing Playwright JSHandle, so re-evaluate pixelComparator.
           const isolatedCompare = await pair.page.evaluateHandle(pixelComparator);
           try { result = await pair.page.evaluate(imageDifference, { ...args, compare: isolatedCompare, isolated: `data:image/png;base64,${isolated.toString('base64')}` }); }
           finally { await isolatedCompare.dispose(); }
@@ -181,7 +179,6 @@ async function comparePair(browser, pair, thresholds, context, includeDifference
         return { ...pair, ...result,
           before: result.beforePng ? { ...pair.before, png: Buffer.from(result.beforePng, 'base64') } : pair.before,
           isolated: result.isolatedPng ? Buffer.from(result.isolatedPng, 'base64') : null,
-          // Indexed compression is synchronous and costly; writePair compresses only images it keeps.
           bleedPng: result.bleedPng ? Buffer.from(result.bleedPng, 'base64') : null,
           differencePng: result.png ? Buffer.from(result.png, 'base64') : null };
       } finally { await compare.dispose(); }
@@ -192,8 +189,7 @@ async function comparePair(browser, pair, thresholds, context, includeDifference
 function shouldConfirmRounding(pair) {
   const { before, after, pixels } = pair;
   const delta = pixels.classes.other;
-  // At 1×, fractional edge coverage can differ by a few channel levels
-  // even when the reference 2× paint is identical. Confirm by recapturing.
+  // Why: At 1x scale, Chromium fractional-edge rasterization can drift by <=4 channel levels even when 2x renders identically.
   return before && after && before.size.width === after.size.width && before.size.height === after.size.height &&
     delta.pixels > 0 && delta.ratio <= 0.0001 && delta.maxChannelDelta <= 4;
 }
@@ -252,7 +248,6 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
     (row.status !== 'removed' && (row.previousSource || comparison.verdict === 'changed'));
   const embedCaptures = output || pngSummary;
   const recorded = reviewFormat !== 'rows' && !row.support && row.status !== 'moved' && (!pngSummary || shownInSummary);
-  // Reviews show difference images only on changed cards; diff output directories keep every one.
   const difference = pair.differencePng && (directory || (recorded && !omitDifference && (comparison.verdict === 'changed' || row.previousSource)))
     ? compressIndexedPng(pair.differencePng) : null;
   if (recorded) {
@@ -276,7 +271,6 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
   return comparison;
 }
 
-/** Exact ordinary frames and evidence-backed structural part comparisons. */
 export async function diff(config, args = [], options = {}, { launchBrowser = launch, prepareInputs = prepareDiffInputs, log = console.log, clock, session, onReview, readSystemTheme = systemTheme, renderSheet = renderReviewSheet, sheetTheme, reviewFormat, omitDifference = false, sharedBrowser, observe, livePreview = false, onBuilt } = {}) {
   const started = performance.now(), scale = Number(options.scale ?? 2);
   if (!Number.isFinite(scale) || scale <= 0) throw new CliError('USAGE_INVALID', 'Invalid --scale; use a positive number.');
@@ -383,7 +377,6 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
             !reasons?.some(reason => ['dynamic_document', 'incomplete_identity'].includes(reason));
           const pooledPage = canPool ? await pageFor(pooledPages, worker, scale) : null;
           if (observer && !pooledPage) {
-            // Retained captures keep their fresh page and original paint order.
             const matched = await timed('captureMs', async () => {
               const page = await pageFor(observerPages, worker, 2, true);
               try {

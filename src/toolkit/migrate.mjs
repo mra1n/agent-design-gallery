@@ -13,8 +13,6 @@ function files(directory) {
   });
 }
 
-// Keep source formatting, comments and ordinary string literals intact. Tokenize
-// strings/comments first so text containing an import is never treated as code.
 function rewriteImports(source) {
   const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[\w$]+|[^\s]/g;
   let previous = [], result = '', end = 0;

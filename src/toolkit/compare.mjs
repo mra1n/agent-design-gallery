@@ -91,6 +91,7 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
         new Intl.DateTimeFormat('en-US', { timeZone: fixture.timezone });
       } catch { throw new CliError('CONFIG_INVALID', 'compare.fixture timezone must be a valid IANA time zone such as Asia/Shanghai; fix adg.config.mjs'); }
     }
+    // Why: Fresh browser context per capture prevents Chromium image resampling state from leaking across frames and altering PNG bytes.
     sheet = await browser.newPage({colorScheme:fixture.theme,locale:fixture.locale,timezoneId:fixture.timezone,reducedMotion:'reduce'});
     const frameBox = await loadFrame(sheet,definition,fixture.theme);
     let design = await sheet.locator('[data-adg-frame] > :first-child').evaluate(implementationTexts);
@@ -190,7 +191,6 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
 export async function compare(config, args = [], options = {}, { launchBrowser = launch, clock, log = console.log, session } = {}) {
   if (options.impacted && !session) return withImpacted(config, args, options, 'compare', selected =>
     compare(config, args, options, { launchBrowser, clock, log, session: selected }));
-  /** @type {import('./results.mjs').CompareData} */
   const data = {project:config.root, complete:false, impact:session?.selection ?? null, all:!!options.all, comparisons:[], skipped:[], summary:{frames:0,matched:0,offsets:0,missing:0,extra:0}, indexPath:null, summaryPath:null};
   const warnings = [], reports = [];
   let browser, stop, started = false, primary;

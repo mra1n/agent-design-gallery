@@ -13,7 +13,6 @@ export const UPDATE = 'npm install -g @whzxc/agent-design-gallery';
 export const CONFIG_NAMES = ['adg.config.mjs', 'adg.config.js', 'adg.config.ts'];
 export const configFile = directory => CONFIG_NAMES.map(name => path.join(directory, name)).find(file => statSync(file, { throwIfNoEntry: false })?.isFile());
 
-// Old names belong only to this one-time migration and the discovery error.
 export const LEGACY_CONFIG_NAMES = ['sdg.config.mjs', 'sdg.config.js', 'sdg.config.ts'];
 export function legacyConfigFile(directory) {
   return LEGACY_CONFIG_NAMES.map(name => path.join(directory, name)).find(existsSync);
@@ -58,8 +57,6 @@ function order(a, b) {
   return 0;
 }
 
-// Intentionally small range grammar: exact, comparisons, ^, ~, AND and ||.
-// Unsupported syntax fails explicitly instead of silently accepting a version.
 function satisfies(version, range) {
   const actual = versionParts(version);
   if (typeof range !== 'string' || !range.trim()) throw new CliError('CONFIG_INVALID', 'Invalid requires; use a range such as >=0.3.0');
@@ -102,8 +99,6 @@ async function importConfig(file, fresh) {
       api.onResolve({filter: /.*/}, args => {
         if (args.kind === 'entry-point' || args.path.startsWith('node:')) return;
         const candidate = args.path.startsWith('.') ? path.resolve(args.resolveDir, args.path) : args.path;
-        // Keep JS modules at their original URLs, including their own import.meta.url.
-        // TypeScript helpers are bundled by esbuild without writing generated files.
         if (/\.[cm]?js$/.test(candidate) || !candidate.startsWith('/')) {
           const resolved = require.resolve(candidate);
           return { path: resolved.startsWith('/') ? pathToFileURL(resolved).href : resolved, external: true };

@@ -18,9 +18,6 @@ import { observationDynamicCode } from './observation-dynamic.mjs';
 const require = createRequire(import.meta.url);
 const runtime = fileURLToPath(new URL('./runtime.mjs', import.meta.url));
 const tailwind = path.dirname(require.resolve('tailwindcss/package.json'));
-// Imported source entries recur in many bundles. Retain their registration
-// transforms by exact content, including pending work, without retaining a
-// project's entire build graph or trusting modification times.
 const sourceTransforms = new Map();
 let transformBytes = 0;
 const transformLimit = 8 * 1024 * 1024;
@@ -38,8 +35,7 @@ async function registeredSource(file, sourcePath, original) {
   forgetTransform(file);
   entry = { original, sourcePath, bytes: Buffer.byteLength(original) * 2, result: null };
   entry.result = (async () => {
-    // esbuild's normalized export list supplies public names; static namespace
-    // accesses preserve aliases and let the bundler drop imported frame renderers.
+    // Why: esbuild's normalized ESM export list reveals aliased public names, and static namespace accesses let it tree-shake unused exports.
     const compiled = await transform(original, {loader:'tsx',format:'esm',jsx:'preserve'});
     const names = [...compiled.code.matchAll(/\nexport\s*\{([^}]+)\}\s*;\s*$/g)].flatMap(match => match[1].split(',').map(item => item.trim().split(/\s+as\s+/).at(-1)).filter(name => name && name !== 'default'));
     const registrations = names.map(name => `__adgRegister(__adgExports[${JSON.stringify(name)}],${JSON.stringify(sourcePath)},${JSON.stringify(name)});`).join('\n');
@@ -48,8 +44,6 @@ import * as __adgExports from 'adg:self';
 import {registerComponent as __adgRegister} from 'adg';
 ${registrations}
 `;
-    // Account for the generated text too; large individual sources need not
-    // occupy the cache even though their current callers can finish normally.
     if (sourceTransforms.get(file) === entry) {
       transformBytes += Buffer.byteLength(contents) - Buffer.byteLength(original);
       entry.bytes = Buffer.byteLength(original) + Buffer.byteLength(contents);
@@ -176,8 +170,7 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
   const options = { entryPoints: [file], bundle: true, write: false, platform: 'node', ...esbuildJsxOptions, metafile: true, logLevel: 'silent', plugins: buildPlugins, define: { ...sourceDynamicDefines, ...esbuildJsxOptions.define } };
   let esm = !process.features.require_module;
   const bundle = esm ? build({ ...options, format: 'esm' }) : build({ ...options, format: 'cjs' }).then(result => {
-    // CommonJS cannot represent import.meta. Keep the original ESM semantics
-    // when a source explicitly relies on it.
+    // Why: esbuild CJS output cannot represent import.meta (empty-import-meta) or top-level await, so fall back to ESM.
     if (result.warnings.some(warning => warning.id === 'empty-import-meta') ||
         result.metafile.inputs[path.relative(process.cwd(), file)]?.format === 'cjs') {
       esm = true;
@@ -192,7 +185,6 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
   const result = await bundle.catch(error => {
     const typed = error.errors?.find(item => item.detail instanceof CliError)?.detail;
     if (!typed) throw error;
-    // Retain esbuild's human diagnostics and details while carrying the owning boundary's code.
     throw Object.assign(new CliError(typed.code, error.message, { cause: error, context: typed.context }), { errors: error.errors });
   });
   let executable = result.outputFiles[0].text, vendorDynamic = false, vendorInitialized = false;
@@ -200,15 +192,12 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
   if (kitContext?.link) {
     try { ({ executable, dynamic: vendorDynamic, initialized: vendorInitialized } = await kitContext.link(executable)); }
     catch (error) {
-      // Packages esbuild cannot split into the shared vendor build are bundled into this source instead.
       if (error instanceof VendorUnavailable) return buildDesignSource(config, file, { write, allowLegacy, snapshot, browser, files, framesOnly, bundlePackages: true });
       throw error;
     }
   }
-  // Conservative cache eligibility hint from this entry's bundled helpers and the packages it reads.
   const sourceDynamic = observationDynamicCode(executable);
   const observationDynamic = vendorDynamic || sourceDynamic;
-  // Indirect evaluation and runtime imports can escape the substituted globals.
   const opaqueExecution = /\b(?:eval|Function|import)\s*\(/.test(executable.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, '""'));
   const evaluate = () => {
     if (esm) return import(`data:text/javascript;base64,${Buffer.from(executable).toString('base64')}#${++evaluation}`);

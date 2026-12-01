@@ -76,7 +76,6 @@ export function buildReview(data, imagesById = new Map(), { label } = {}) {
     } else if (entry.status === 'removed') {
       sections.removed.push({ source: entry.source, frame: entry.frame, status: 'removed', themes: orderedThemes });
     } else if (entry.previousSource || orderedThemes.some(item => item.verdict === 'changed')) {
-      // Core classifies moves across both themes, even when only one theme is displayed.
       sections.changed.push({ source: entry.source, frame: entry.frame, status: 'changed', change: entry.change,
         ...(entry.previousSource ? { previousSource: entry.previousSource } : {}), themes: orderedThemes });
     }

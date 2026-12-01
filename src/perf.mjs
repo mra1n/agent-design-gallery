@@ -1,6 +1,5 @@
 import { appendFileSync } from 'node:fs';
 
-// Opt-in local diagnostics. Epoch timestamps align Node and browser spans.
 const destination = process.env.ADG_PERF_LOG;
 export function perfSpan(phase, source, detail = {}) {
   if (!destination) return;

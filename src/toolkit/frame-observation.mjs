@@ -1,7 +1,6 @@
 import { installFramePrimitives } from './frame-primitives.mjs';
 export { installFramePrimitives };
 
-/** Browser-side projection: provenance roots and authored references, no raster work. */
 export function collectOwnerObservation({ tokens, theme, rich = false, properties = [], serialized = false }) {
   const frame = document.querySelector('[data-adg-frame]'), root = frame?.firstElementChild;
   if (!root || frame.children.length !== 1) throw Error('Ownership observation requires exactly one frame root.');

@@ -55,8 +55,6 @@ function rle(ids) {
   return out;
 }
 
-// Shared between both standalone mounting scripts. Restore on the inert
-// clone before attaching it or serializing it into an iframe.
 export function restoreSpecimenAttributes(root, tables) {
   for (const { name, marker, values } of tables) {
     for (const element of root.querySelectorAll(`[${marker}]`)) {
@@ -217,7 +215,6 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
     if (finalized) return;
     finalized = true;
 
-    // Only isolate revisions into iframe documents when the same font-family differs across frames.
     const familySignatures = new Map();
     for (const record of pending) {
       const perFrame = new Map();
@@ -250,7 +247,6 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
 
       if (framed) {
         for (const link of artLinks) {
-          // Keep the link's position and media while storing the bytes once per review.
           link.href.name = 'data-review-style';
           link.href.value = String(storeStyle(link.text, true));
         }
@@ -276,11 +272,10 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
       }
 
       const defaults = source.cssAfterTokens;
-      // Drop only the backdrop appended by ADG. Authored element and stylesheet paint stays intact.
       const stylesheet = defaults && source.css.endsWith(defaults)
         ? source.css.slice(0, -defaults.length) + defaults.replaceAll(';background:var(--canvas)', '')
         : source.css;
-      // The first layer takes precedence over important rules in the specimen.
+      // Why: In CSS Cascade Layers, !important declarations in earlier layers override later layers and unlayered specimen rules.
       descriptor.style = storeStyle(`@layer ${staticMotionLayer};${stylesheet}\n${staticMotionRule}`, framed);
     }
     attributes = internAttributes(pending.map(record => record.fragment));

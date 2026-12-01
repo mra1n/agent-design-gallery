@@ -35,7 +35,6 @@ function sourceRelations(inputs) {
   ];
 }
 
-/** Strongest relation wins. Only mutually unique endpoints pair within each tier. */
 export async function pairFrameMoves(rows, inputs, fingerprint, themes = ['light', 'dark']) {
   const additions = rows.filter(row => row.status === 'added');
   const removals = rows.filter(row => row.status === 'removed');
@@ -77,7 +76,6 @@ export async function pairFrameMoves(rows, inputs, fingerprint, themes = ['light
         addCandidate(current, old);
       }
     }
-    // A weaker relation must not pick a winner among stronger ambiguous candidates.
     for (const edge of edges) if (left.has(edge.old) || right.has(edge.current)) edges.delete(edge);
   }
 

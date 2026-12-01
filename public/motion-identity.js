@@ -88,7 +88,6 @@ export function matchRoots(from, to, excluded = { from: new Set(), to: new Set()
 }
 
 export function instanceKeyMatches(ancestors, key) {
-  // An explicit instance key shadows the containing list's or slot's key.
   return ancestors.find((row) => row.keys?.length)?.keys.some((k) => k.key === key) ?? false;
 }
 export function candidates(rows, target) {

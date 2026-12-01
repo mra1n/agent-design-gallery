@@ -53,7 +53,7 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
   const normalize = value => {
     if (!normalized.has(value)) {
       context.fillStyle = value; context.fillRect(0, 0, 1, 1);
-      // Float pixels retain un-premultiplied RGB even at low opacity.
+      // Why: float16 Canvas2D pixels preserve un-premultiplied RGB channels at low opacity, avoiding 8-bit premultiplication loss.
       const [r, g, b, a] = context.getImageData(0, 0, 1, 1, { colorSpace: 'srgb', pixelFormat: 'rgba-float16' }).data;
       normalized.set(value, [r, g, b].map(channel => Math.round(channel * 255)).concat(a));
     }
@@ -76,8 +76,7 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
     let visible = {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom};
     for (let p=start;p;p=p.parentElement) {
       const ps=style(p),pr=rectFor(p);
-      // Overflow does not clip non-replaced inline boxes. Client bounds exclude
-      // borders/scrollbars and include padding, unlike the border-box DOMRect.
+      // Why: CSS overflow does not clip non-replaced inline boxes, and clientLeft/Top/Width/Height measure padding-box unlike border-box DOMRect.
       if (!(p instanceof HTMLElement && ps.display==='inline')) {
         const sx=pr.width/(p.offsetWidth || p.clientWidth || pr.width || 1);
         const sy=pr.height/(p.offsetHeight || p.clientHeight || pr.height || 1);
@@ -144,8 +143,6 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
   paint.read(frame, lines.map(line => line.el), occluded => {
     for (let i=0;i<lines.length;i++) for(let j=i+1;j<lines.length;j++) {
       const a=lines[i], b=lines[j];
-      // Each Range belongs to a direct text node; an ancestor's own text and a
-      // positioned child's text are distinct visible lines, not duplicate ranges.
       if (a.el===b.el) continue;
       const overlap=intersect(a.rect,b.rect);
       if (overlap.right-overlap.left>1 && overlap.bottom-overlap.top>2 &&
@@ -158,7 +155,6 @@ export async function check(config, args = [], options = {}, log = console.log, 
   if (options.impacted && !session) return withImpacted(config, args, options, 'check', selected =>
     check(config, args, options, log, error, { launchBrowser, session: selected }));
   const started = performance.now(), write = !options['read-only'];
-  /** @type {import('./results.mjs').CheckData} */
   const data = { project: config.root, readOnly: !write, complete: false, impact: session?.selection ?? null, sources: [], summary: { sources: 0, frames: 0, evaluations: 0, problems: 0 }, findings: [], proposed: [] };
   const warnings = [], humanProblems = new Set(), findingKeys = new Set(), graph = {};
   let browser, primary, readOnlyIndex;
@@ -276,7 +272,6 @@ export async function check(config, args = [], options = {}, log = console.log, 
         }
         let built;
         try {
-          // Static architecture rejection is a completed rule evaluation and needs no browser.
           if (session && !architecture) built = session.views[1].built.get(relative(config, file));
           else if (session && !session.chosen.some(row => row.source === relative(config, file) && session.themes.some(theme => session.scheduled(row, theme)))) continue;
           else if (planned.has(relative(config, file))) {
@@ -331,8 +326,6 @@ export async function check(config, args = [], options = {}, log = console.log, 
       const groups = [];
       for (const job of jobs) {
         const last = groups.at(-1);
-        // Keep available pages busy on small selections. On a large audit a
-        // script-free frame's dark pass can reuse the loaded light document.
         if (jobs.length > concurrency * 2 && job.reusable && last?.length === 1 && last[0].frame === job.frame)
           last.push(job);
         else groups.push([job]);
@@ -390,7 +383,6 @@ export async function check(config, args = [], options = {}, log = console.log, 
       const evaluate=motionEvaluator(config,{flows:motion.flows,themes:session?.themes,bindings:validatedMap?.transitionBindings,hasMap:mapping.present,
         getBuild:source=>allBuilt.get(source)??session?.views[1].built.get(source),
         getPage:async()=>{browser??=await launchBrowser();return page??=await browser.newPage();}});
-      // Other edges on this origin can conflict even when a Git or destination filter selects only one edge.
       const origins=new Set(records.filter(r=>r.valid).map(r=>JSON.stringify([r.edge.from.source,r.edge.from.frame])));
       const peers=motion.records.filter(r=>r.valid && !records.includes(r) && origins.has(JSON.stringify([r.edge.from.source,r.edge.from.frame])));
       for(const peer of peers)await evaluate(peer);
@@ -501,7 +493,6 @@ export async function render(config, args = [], options = {}, log = console.log,
   if (options.impacted && !session) return withImpacted(config, args, options, 'render', selected =>
     render(config, args, options, log, { launchBrowser, session: selected }));
   const output = options['out-dir'] ? path.resolve(config.root, options['out-dir']) : config.output;
-  /** @type {import('./results.mjs').RenderData} */
   const data = { project: config.root, outputDirectory: output, complete: false, impact: session?.selection ?? null, base: null, themes, captures: [], deleted: [] };
   const warnings = [], completed = [], failures = [];
   let browser, primary;
@@ -543,6 +534,7 @@ export async function render(config, args = [], options = {}, log = console.log,
         const index = next++, { source, frame, theme, target } = captures[index];
         let page, failure;
         try {
+          // Why: Playwright's browser.newPage() opens an isolated context so Chromium image resampling state cannot leak across frames and alter PNG bytes.
           page = await browserTask(browser, () => browser.newPage({ deviceScaleFactor: scale }));
           await loadFrame(page, frame, theme);
           mkdirSync(path.dirname(target), { recursive: true });

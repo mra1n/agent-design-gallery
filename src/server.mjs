@@ -1,6 +1,6 @@
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
-// Adapted from ARC's MIT-licensed tooling/design-server.mjs.
+// License: Adapted from ARC's MIT License tooling/design-server.mjs.
 import { frameKey as motionFrameKey, motionFlows } from './toolkit/motion-flows.mjs';
 import { changeComment, commentFile, commentRevision, listComments, readComment } from './comments.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -79,7 +79,6 @@ export async function startServer({
   let historyRepository;
   const motionOwners = new Map();
   let motionFrames, playGraph, motionEdges;
-  // Project discovery and its watcher own this projection. Drawing and selection only read it.
   async function indexMotion(project, directory, changed, inventory, reopening = false) {
     playGraph = motionEdges = null;
     if (!changed.size) return;
@@ -94,7 +93,6 @@ export async function startServer({
           const file = path.join(directory, source.replace(/\.tsx$/, '.motion.json'));
           const { ino, size, ctimeNs } = await stat(file, { bigint: true });
           const key = JSON.stringify([3, project.root, source, String(ino), String(size), String(ctimeNs)]);
-          // Pattern-backed edges also depend on the pattern file and token sheet.
           const usesPatterns = (await readFile(file, 'utf8')).includes('"pattern"');
           const saved = reopening && !usesPatterns && await summaries.get(key);
           if (Array.isArray(saved?.frames) && Array.isArray(saved?.edges) && Array.isArray(saved?.declarations)) {
@@ -346,7 +344,6 @@ export async function startServer({
     for(const built of await buildStore.metadata()) {
       if(nextFiles.has(built.path)) {knownBuilds.set(built.path,built);Object.assign(nextFiles.get(built.path),{hash:built.hash,version:built.hash});frameCounts.set(built.path,built.frames.length);}
     }
-    // Complete discovery before starting the watcher.
     const cachePrefix = path.relative(next, cacheRoot).split(path.sep).join('/');
     const nextWatcher = watchDirectory(next, { recursive: true }, (_event, filename) => {
       if (filename && String(filename).split(path.sep).some(part => part.startsWith("."))) return;
@@ -540,7 +537,6 @@ export async function startServer({
       }
     }
     if (desired === 'tokens' && data.tokenSource) {
-      // Keep the layer choices available without measuring or building any artboards.
       const { layers } = resolveScope(data, sources, 'all');
       const result = { ...data, scope: 'tokens', layers, assets: [] };
       return applyFixtureManifest(result, url.searchParams.get('fixture'));
@@ -567,8 +563,6 @@ export async function startServer({
     const key=preferenceKey(data.scope,url.searchParams.get('base'));
     data.view=state.views[key] ?? null;
     data.selection=state.selections[key] ?? null;
-    // Rehash previously built sources only when a viewer requests their scope.
-    // An unchanged result retains its measured metadata and cropped previews.
     if (requested) {
       const rebuild = data.assets.filter(asset=>dirtyBuilds.has(asset.path)&&!(base&&asset.path.endsWith('.mmd')));
       let index=0;
@@ -752,7 +746,7 @@ export async function startServer({
           ...direct, day,week,since, visual:visual && {base:url.searchParams.get('from'),
             head:url.searchParams.get('to'),generation:url.searchParams.get('generation')}},controller.signal,visual ? sendEvent : null);
         recentJobs.set(controller,job);
-        // Keep streaming proxies alive during long cold comparisons. Whitespace is valid JSON.
+        // Why: Send leading JSON whitespace heartbeats so reverse proxies do not drop idle connections during cold comparisons.
         const heartbeat = setInterval(() => {
           if (!response.destroyed) {
             if (!response.headersSent) response.writeHead(200, {'Content-Type':'application/json','Cache-Control':'no-store'});

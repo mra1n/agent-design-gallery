@@ -33,8 +33,6 @@ export async function normalizeFileQuery(config, values) {
   return { query: { kind: 'file', input, normalized, pathKind, line, symbol, contains: false, locale: null, themes: !values.theme || values.theme === 'both' ? ['light', 'dark'] : [values.theme], rgba: null }, text };
 }
 
-
-/** Reuse owner's exact file/symbol/region scoping without starting its collector. */
 export function implementationScope(map, query, text, files, { includeStale = false } = {}) {
   const selectors = map.mappings.map(mapping => mapping.implementation).filter(s => s.file === query.normalized && s.symbol);
   const region = text === null ? null : regionAt(symbolRegions(text, query.normalized, selectors), query.line ?? 1);

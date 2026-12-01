@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 
-// A single cat-file process serves the blobs actually requested by esbuild.
 export function gitBlobs(repository) {
   const child = spawn('git', ['-C', repository, 'cat-file', '--batch'], { stdio: ['pipe', 'pipe', 'ignore'] });
   const chunks = child.stdout[Symbol.asyncIterator]();

@@ -1,10 +1,10 @@
 # Design toolkit
 
-[Asset rules and adoption](asset-rules.md) · [Agent CLI interface](agent-interface.md) · [ADG design](design.md) · [Architecture](architecture.md) · [Performance](performance.md)
+[Asset rules and adoption](asset-rules.md) · [Agent CLI interface](agent-interface.md)
 
 A project's `design/` directory holds TSX sources that define how its UI looks. The implementation follows them. The `adg` toolkit builds the sources into static frames, checks them, renders them for review, compares them with the running implementation, and presents the library as boards in the viewer (`adg <directory>`), with comments. `adg review` generates a standalone visual comparison.
 
-This document is the source format and authoring command contract. The [agent CLI interface](agent-interface.md) defines `--json` output, command data schemas, exit codes and recovery actions. The [design asset rules](asset-rules.md) define layers, ownership, states, frame naming, fidelity and lifecycle, with an adoption guide for existing projects. A project's own mapping and governance documents keep its direction, declared forms, implementation locations, approval process and concrete gaps.
+This document is the source format and authoring command contract. The [agent CLI interface](agent-interface.md) defines `--json` output, command data schemas, exit codes and recovery actions. The [design asset rules](asset-rules.md) define layers, ownership, states, frame naming, fidelity and lifecycle, with an adoption guide for existing projects. A project's `design/implementation.json`, `adg.config.*`, and `AGENTS.md` own its implementation bindings, config boundaries, exceptions, and approval process (a separate `docs/design.md` prose file is optional).
 
 ## Install
 
@@ -34,7 +34,7 @@ any edits. Commands encountering only an old current-project config require this
 `adg service migrate` moves the entire old hub state directory and replaces its macOS LaunchAgent with the current
 Node/CLI paths and previous port. `--state-dir` sets the destination; an existing destination or new LaunchAgent
 is refused. The key prefix is updated without printing the key. Afterwards it lists other LaunchAgents referencing
-the old path for the operator to update. See [local updates](local-updates.md#one-time-service-migration) for paths
+the old path for the operator to update. See [README](../README.md#migrate-an-existing-installation) for paths
 and service migration details.
 
 ## Project layout
@@ -524,7 +524,7 @@ When absent, derive the name from the trigger and the accessible name of its tar
 
 ### Board playback
 
-TSX specimens with outgoing edges offer a caption **Play** and a selected-frame Float shortcut. See [frame filters](boards.md#frame-filters) for discovery. Keep selection, scope, zoom, camera and invoking control for return. Open the player on the selected frame with the stage taking the available space. The Flow toggle reveals the committed frame, visited path, and outgoing actions in a rail beside the stage, or below it on narrow screens. Use the authored action name on the map and in the player, falling back to the trigger text. Group player actions by authored label, or by destination when unlabeled. Put the action name first and give every gesture its own keyboard-accessible button. While a transition runs, identify the destination whose actions can interrupt it. Measure the flow members when playback opens to establish a fixed stage. Board specimens keep their existing atlas previews. When the current frame has no outgoing action, an End of flow marker appears beside Restart in the toolbar. Cross-source edges stay inside the player.
+TSX specimens with outgoing edges offer a caption **Play** and a selected-frame Float shortcut; the viewer's **Filter frames** menu (`?view=playable`) also lists playable flows. Keep selection, scope, zoom, camera and invoking control for return. Open the player on the selected frame with the stage taking the available space. The Flow toggle reveals the committed frame, visited path, and outgoing actions in a rail beside the stage, or below it on narrow screens. Use the authored action name on the map and in the player, falling back to the trigger text. Group player actions by authored label, or by destination when unlabeled. Put the action name first and give every gesture its own keyboard-accessible button. While a transition runs, identify the destination whose actions can interrupt it. Measure the flow members when playback opens to establish a fixed stage. Board specimens keep their existing atlas previews. When the current frame has no outgoing action, an End of flow marker appears beside Restart in the toolbar. Cross-source edges stay inside the player.
 
 The trusted viewer controls one live `sandbox="allow-same-origin"` frame without script permission. Use inert built HTML and its own theme stylesheet. Measure First, retain inert paint for exits, swap to Last in the same document, wait for fonts and image readiness, measure and animate. Isolate styles from the other endpoint when retaining paint. Suppress native link navigation, form submission and editing outside declared text-entry targets. Enable only plain-text entry for an input edge. Prevent child browsing contexts, network loads and navigation out of the built frame. The parent owns listeners, timeline, hit testing and focus. Ghosts are inert, hidden from accessibility and never receive input. Dispose of ghosts, listeners and animation handles on settle, cancel or exit. No camera work depends on player layout.
 
@@ -696,9 +696,7 @@ file query's selection.
    comment for every exported function.
 4. Run read-only check and representative file, symbol and line queries. Fix stale
    findings before expanding the migration; verify returned frame subsets.
-5. Keep approval, adoption, drift and review notes in the human document. Link to
-   implementation.json for counterpart facts and remove duplicated mapping rows as
-   they are migrated. ADG does not rewrite existing tables automatically.
+5. Keep `design/implementation.json` as the single source of truth for counterpart mappings, and remove duplicated mapping rows from any prose docs as they are migrated. Record non-codeable approval rules or exceptions in `AGENTS.md` (a separate `docs/design.md` is optional). ADG does not rewrite existing tables automatically.
 
 Consumers using the feature can set `requires: '>=0.9.0'` in their ADG config.
 
@@ -820,8 +818,10 @@ Git impact materializes both endpoint inventories and reuses deterministic build
 its full input closure. Sources that read the clock or randomness during evaluation or rendering
 execute at each endpoint. Skips require exact equality of eligible rendering inputs and capture policy. Added,
 removed, renamed and required parent/support rows cannot be skipped. Scripts or external resource
-references require rendering. The [proof architecture](architecture.md#impact-proofs-and-selection)
-defines token projection, eligibility, generation validation and the same-operation limits.
+references require rendering. Token projection scans lexical `--ident` reachability
+across shared CSS and frame markup (plus dark overrides), eligibility rejects
+script-capable content and external resource URLs, and generation validation verifies
+source, dependency, and config bytes before returning.
 
 Render writes only newly completed current PNGs; deleted rows are reported without captures. Check
 retains static, token, mapping and import validation, but evaluates only scheduled current rows in
@@ -1123,8 +1123,7 @@ prevent browsing or rendering a larger diagram.
 Pele renders synchronously in Node. ADG collects its text-width requests and measures
 them in Chromium using both project font stacks, repeating as wrapping requests new
 widths. Layout reserves the larger width across themes. Rendered shape checks use
-Chromium's actual SVG transforms and text bounds. Final font review uses macOS,
-the review platform defined in [ADG design](design.md).
+Chromium's actual SVG transforms and text bounds. Final font review uses macOS.
 
 `render` uses a fresh page/context per frame and theme, defaults to both themes at
 2×, and writes `<out-dir>/arch/mechanisms/work/default-light.png` and
@@ -1272,7 +1271,7 @@ export default {
 
 ## Viewer conventions
 
-The viewer presents the design library as [boards](boards.md) and uses [comments](comments.md) for discussion. Use `adg review --base=<rev>` to generate a standalone comparison of frame changes.
+The viewer presents the design library as derived chapter boards and uses pinned [comments](agent-interface.md#comments) for discussion. Use `adg review --base=<rev>` to generate a standalone comparison of frame changes.
 
 The viewer reads the same sources and rebuilds a source, and the sources that import it, when it is saved. Each `gallery.json` group defines a chapter board, and each listed source becomes a section in file order. Unlisted sources form directory chapters. Mixed-layer groups split by layer; keep each project group within one layer. Surfaces use the same board presentation as other layers, with specimens at their rendered sizes. Headers, source labels and specimen captions scale with the camera. Source saves reflow the affected board and boards below it in the same column while preserving the camera. Arrange recomputes the column assignment. See the [README](../README.md) for viewer controls.
 
