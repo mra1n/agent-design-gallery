@@ -320,7 +320,7 @@ Enforcement comes first, so that checks decide the remaining work. Each step run
 2. Placement. Agree on feature owners and naming from the inventory. Move single-consumer shared parts back to their features on both the implementation and library sides, promote a part when a second feature embeds it, and split modules over about 400 lines into feature folders. Preserve part defaults while adding missing capabilities.
 3. Tokens. Normalize literals under [Tokens](#tokens), with a decision table of value, nearest token, difference, uses and decision. The user approves appearance changes once, up front. The report then lists the changed scenarios and the compare review list instead of screenshots.
 4. Lifecycle. Bind every part, remove assets without a binding, and delete or convert completed studies.
-5. Close. Run the full tests, each affected acceptance scenario once and `adg compare` on the affected frames as a review list.
+5. Close. Run `npm run check` and `npm run build`, exercise each affected acceptance scenario once, and use `adg compare` on the affected frames as a review list under the [Home verification rule](https://github.com/whzxc/home/blob/main/agents/global.md#verification).
 
 A move, frame rename or extraction includes all affected imports, captures and mapping references in the same batch. Keep new visual proposals in their own review scope rather than mixing them into a structural migration. When a step needs a toolkit change, stop and report a reproduction to the ADG maintainers instead of patching or vendoring ADG; resume once a release fixes it and the project raises `requires`.
 

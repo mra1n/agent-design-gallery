@@ -19,7 +19,7 @@ export function capturePolicy(config) {
     locale: 'en-US', timezone: 'UTC', animations: 'disabled', caret: 'hide', diff: config.diff };
 }
 
-export function materializedProjection(built, frame, theme, policy, reach = undefined) {
+function materializedProjection(built, frame, theme, policy, reach = undefined) {
   const documentWithoutTokens = frameDocument(frame, theme, built.cssBeforeTokens + built.cssAfterTokens);
   reach ??= tokenReachability(documentWithoutTokens, built.tokenCss, theme);
   const replacement = reach.mode === 'full_sheet' ? built.tokenCss : canonicalBytes(reach.declarations);

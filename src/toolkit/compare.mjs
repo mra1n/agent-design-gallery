@@ -11,7 +11,7 @@ import { CliError, classifyError } from '../cli-output.mjs';
 import { commandFailure, cleanup, emptySelection } from './results.mjs';
 import { withImpacted } from './impact-selection.mjs';
 
-export function compareReport(asset, frame, fixture, design, implementation) {
+function compareReport(asset, frame, fixture, design, implementation) {
   const { pairs, missing, extra } = matchTexts(design.texts, implementation.texts);
   const rows = pairs.map(([d, i]) => ({ text: d.text, ...textDelta(d, i) })).map(row => ({ ...row, off: Math.max(Math.abs(row.dx), Math.abs(row.dy), Math.abs(row.dw)) }));
   return { asset, frame, fixture, size: { design: [Math.round(design.box.width), Math.round(design.box.height)], implementation: [Math.round(implementation.box.width), Math.round(implementation.box.height)] }, matched: rows.length,
@@ -48,7 +48,7 @@ async function overlay(page, target) {
   writeFileSync(path.join(target, 'overlay.png'), Buffer.from(data, 'base64'));
 }
 const safeName = value => encodeURIComponent(value).replace(/\./g, '%2E');
-export async function settle(read, { now: monotonicNow = () => performance.now(), sleep = delay } = {}) {
+async function settle(read, { now: monotonicNow = () => performance.now(), sleep = delay } = {}) {
   const started = monotonicNow();
   let previous, changed = started;
   for (;;) {

@@ -58,7 +58,7 @@ export async function playEndpoint(config, root, source, frame, theme, build, gr
   };
 }
 
-export function playbackEdge(edge, endpoint, tokens, theme, design) {
+function playbackEdge(edge, endpoint, tokens, theme, design) {
   const resolve = refs => Object.fromEntries(refs.map(({ pointer, name, kind }) =>
     [pointer, resolveMotionToken(tokens, theme, name, kind).value]));
   const timings = resolve(timingRefs(edge)), transforms = resolve(transformRefs(edge));

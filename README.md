@@ -193,8 +193,9 @@ semantic vocabulary, sidecar grammar and checks.
 ```sh
 npm ci
 npm start -- /path/to/design --no-open
-npm test
 ```
+
+Run `npm run check` and `npm run build` and accept affected behavior through real interfaces before pushing, following the [Home verification rule](https://github.com/whzxc/home/blob/main/agents/global.md#verification).
 
 The development server serves the checked-in frontend and `design/tokens.css` directly. A globally installed server serves its installed package; repository edits and Git commits do not update that installation. Reload after static frontend edits. Restart after server/toolkit edits or changes to `public/assets.js`, `public/layout.js` or `public/selection.js`, whose combined hash identifies the viewer cache context. `npm pack` copies the shared viewer tokens into the packaged browser files. No frontend framework is required.
 

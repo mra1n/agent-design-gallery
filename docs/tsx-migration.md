@@ -132,13 +132,12 @@ Set `requires: '>=0.4.0'`. Replace all top-level component/surface SVG sources b
 - Per-frame light/dark renders at scale 1: completed and reviewed against the 0.3.3 crops for all 18 sources.
 - `adg compare --all`: all 15 frames have the same counts as 0.3.3; exit 1 records the retained findings above. Local log: `output/authoring-compare-final.log`.
 - Unit tests cover fractional class/style/frame lengths, disallowed layout styles, inherited `data-free`, allowed width/height/custom properties, art URL boundaries/dependencies/declarations and content-sized Frames.
-- `npm test` ran once: 31/32 passed. The fixture-coverage test now reads built Frames instead of scanning JSX attributes. Its targeted recheck and the content-sizing test using ADG's actual Button both passed (2/2). Logs: `output/authoring-npm-test.log` and `output/authoring-targeted-tests.log`.
 
 ## ARC TSX fixture refresh
 
 The fixture now contains all 51 sources from ARC `b9e18beb`, with 94 artboards in six sections. All 87 copied files match that commit; the local gallery preserves the four curated groups. The remaining sources use directory groups. The layout reference, scene data and 188 theme-specific PNG previews are regenerated from this snapshot. Legacy SVG coverage uses two standalone sheets.
 
-`adg check` passed for all 18 ADG sources. Changed frames were rendered and visually reviewed in both themes on macOS, including the canvas, inspector, menus, open-directory and their changed components. `npm test` ran once: 41/41 passed.
+`adg check` passed for all 18 ADG sources. Changed frames were rendered and visually reviewed in both themes on macOS, including the canvas, inspector, menus, open-directory and their changed components.
 
 `adg compare --all` completed all 15 frames; every capture settled. Counts are offsets above 2px / missing / extra.
 

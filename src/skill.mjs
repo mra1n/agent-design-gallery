@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliError } from './cli-output.mjs';
 
-export const skillTargets = Object.freeze({
+const skillTargets = Object.freeze({
   codex: ['.codex', 'skills'],
   'claude-code': ['.claude', 'skills'],
   antigravity: ['.gemini', 'config', 'skills'],
@@ -12,7 +12,7 @@ export const skillTargets = Object.freeze({
   agents: ['.agents', 'skills'],
 });
 
-export const defaultSkillsRoot = fileURLToPath(new URL('../skills', import.meta.url));
+const defaultSkillsRoot = fileURLToPath(new URL('../skills', import.meta.url));
 
 function parseFrontmatter(markdown) {
   const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);

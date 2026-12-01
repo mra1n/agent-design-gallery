@@ -13,7 +13,7 @@ import { configInputFiles, inputBytes, trackedHash, verifyInputGeneration } from
 import { observeAccessibility } from '../src/toolkit/inspect-observation.mjs';
 
 /** Separate verification pass: direct DOM/style/Range reads, no collector rect/style caches or saved facts. */
-export function readLiveFrame(input) {
+function readLiveFrame(input) {
   const properties=Array.isArray(input)?input:input.properties,serialized=!Array.isArray(input)&&input.serialized;
   const frame=document.querySelector('[data-adg-frame]'),root=frame.firstElementChild,origin=frame.getBoundingClientRect();
   const elements=[root,...root.querySelectorAll('*')],paths=new Map(elements.map((e,i)=>[e,String(i)]));
@@ -161,17 +161,4 @@ export async function auditInspection(data, { config, browser: supplied }={}) {
     await index.close();await verifyInputGeneration({tracked,views:[{index,config,resolved,configInputs:new Set(files.map(file=>path.relative(config.root,file).split(path.sep).join('/')))}],verifyConfig:true,code:'INSPECT_INPUT_CHANGED'});
   } finally {await page?.close();if(!supplied)await browser?.close();await index.close();}
   return result;
-}
-
-/** Corrupt expanded public data, not the raw collector observation. */
-export function corruptInspection(data, kind) {
-  const changed=expandInspection(data), scene=changed.baseline;
-  if(kind==='box'){const e=scene.elements.find(e=>e.geometry?.box);e.geometry.box.x+=8;}
-  else if(kind==='inherited-style'){
-    const e=scene.elements.find(e=>e.style?.some(k=>changed.tables.styles[k]?.['font-family']));const key=e.style.find(k=>changed.tables.styles[k]?.['font-family']);const style={...changed.tables.styles[key]};delete style['font-family'];changed.tables.styles.corrupted=style;e.style=e.style.map(k=>k===key?'corrupted':k);
-  } else if(kind==='token-scope'){
-    const ref=Object.values(changed.tables.references)[0];ref.expression='var(--wrong-scope)';
-  } else if(kind==='theme'){delete changed.additionalThemes[changed.selection.themes.find(t=>t!==changed.baselineTheme)];}
-  else throw Error('Unknown corruption kind');
-  return changed;
 }

@@ -53,7 +53,7 @@ export function validMotionEasing(value) {
 }
 
 // Sample a normalized damped unit step. Bounce is the first overshoot fraction.
-export function springEasing(bounce) {
+function springEasing(bounce) {
   const log = Math.log(bounce || .001);
   const damping = bounce ? -log / Math.hypot(Math.PI, log) : 1;
   const omega = 7 / damping;

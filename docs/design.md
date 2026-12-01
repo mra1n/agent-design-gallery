@@ -44,7 +44,7 @@ There are no open proposals.
 - `design/fixtures/` holds representative content and state data, not gallery sources.
 - Standalone reports in `src/toolkit/review-document.mjs`, `diff-document.mjs`, `review-sheet.mjs` and `compare.mjs` inline their style tokens for offline viewing.
 - `public/comments.css` embeds a `24 × 24` SVG `cursor: url(...)` data URI with literal `#fff` and `#1c1c1a` paint because CSS cursor images cannot resolve custom properties.
-- Compare adapters in `adg.config.mjs`, `fixtures/viewer.mjs` and `fixtures/hub-compare.mjs` use fictional sample projects and temporary state directories.
+- Compare adapters in `adg.config.mjs`, `fixtures/viewer.mjs`, `fixtures/hub-compare.mjs` and `fixtures/review-compare.mjs` use the copied ARC sample or generated sample projects with temporary state.
 
 ## Gaps
 

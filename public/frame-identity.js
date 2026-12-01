@@ -12,7 +12,7 @@ const encoder = new TextEncoder();
 const W = new Uint32Array(64);
 const rotr = (x, n) => (x >>> n) | (x << (32 - n));
 
-export function sha256Hex(value) {
+function sha256Hex(value) {
   const bytes = encoder.encode(value);
   const len = bytes.length;
   const total = ((len + 9 + 63) >> 6) << 6;

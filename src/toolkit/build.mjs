@@ -66,7 +66,7 @@ function trimTransforms() {
   while (sourceTransforms.size > 256 || transformBytes > transformLimit)
     forgetTransform(sourceTransforms.keys().next().value);
 }
-export function validateFrame(frame) {
+function validateFrame(frame) {
   if (!frame?.frame || typeof frame.name !== 'string' || !frame.name.trim()) throw Error('Default export must return named Frames');
   for (const key of ['width', 'height']) if (frame[key] !== undefined && !(Number.isFinite(frame[key]) && frame[key] > 0)) throw Error(`Invalid Frame ${key}; use positive CSS pixels`);
   if (frame.locale !== undefined) {

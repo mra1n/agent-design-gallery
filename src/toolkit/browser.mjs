@@ -1,9 +1,9 @@
 import { UPDATE } from './config.mjs';
 import { CliError } from '../cli-output.mjs';
 
-export async function launch({ importPlaywright = () => import('playwright') } = {}) {
+export async function launch() {
   let chromium;
-  try { ({ chromium } = await importPlaywright()); }
+  try { ({ chromium } = await import('playwright')); }
   catch (error) { throw new CliError('PLAYWRIGHT_UNAVAILABLE', `Playwright is missing; run ${UPDATE}`, { cause: error }); }
   try { return await chromium.launch(); }
   catch (error) {

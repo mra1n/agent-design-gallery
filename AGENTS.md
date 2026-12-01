@@ -7,8 +7,8 @@
   Use [the design toolkit](docs/design-toolkit.md) for source format and [ADG design](docs/design.md) for current ownership,
   mappings and approval routing. Complete each task in one end-to-end Codex round. Implement everyday layout and behavior changes first,
   sync the design sources in the same task, self-check, commit and push. New directions and redesigns use the toolkit's proposal workflow.
-  The push gate is `npm test` plus the tests of affected fixtures. Do not dispatch ARC
-  Agents or answer their permission requests. Built-in Codex subagents are allowed.
+  Do not dispatch ARC Agents or answer their permission requests. Built-in Codex subagents are allowed.
+- Run `npm run check` and `npm run build` and accept affected behavior through real interfaces before pushing, following the [Home verification rule](https://github.com/whzxc/home/blob/main/agents/global.md#verification).
 - The viewer presents the design library as [boards](docs/boards.md), which own the board contract. [Comments](docs/comments.md) own comment threads.
 - Keep camera input independent of page component rendering.
 - `tooling/compare.mjs` is a reporting tool, not a gate. Run it when a change claims to be a pure refactor or targets performance. Use the evidence destination in [performance verification](docs/performance.md#retain-evidence-and-close-resources).

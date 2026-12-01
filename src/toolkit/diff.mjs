@@ -26,7 +26,7 @@ const classNames = ['imperceptible', 'antialiasing', 'boundary_bleed', 'bitmap_r
 const allThemes = ['light', 'dark'];
 
 /** Git owns direct changes; impact reasons own inherited cause sets when available. */
-export function reviewChange(row, inputs, built, selection = null) {
+function reviewChange(row, inputs, built, selection = null) {
   const changed = new Set((inputs.changes ?? []).flatMap(change => [change.before, change.after]).filter(Boolean));
   const sides = [inputs.before, inputs.after ?? inputs.before];
   const own = [...changed].filter(name => sides.some(({ config }) => {

@@ -5,7 +5,7 @@ export const colorHex = rgba => '#' + rgba.map(value => value.toString(16).padSt
 const alpha = raw => raw === undefined ? 255 : byte(Number(raw.replace('%', '')) / (raw.endsWith('%') ? 100 : 1));
 
 /** Only syntax whose quantization is identical to the Chromium resolver is fast. */
-export function fastColor(input) {
+function fastColor(input) {
   const value = input.trim().toLowerCase(); let rgba;
   if (/^#[\da-f]{3,4}$/.test(value)) rgba = [...value.slice(1)].map(char => parseInt(char + char, 16));
   else if (/^#(?:[\da-f]{6}|[\da-f]{8})$/.test(value)) rgba = value.slice(1).match(/../g).map(char => parseInt(char, 16));

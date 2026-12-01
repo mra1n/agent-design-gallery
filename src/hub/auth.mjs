@@ -27,7 +27,7 @@ export async function hubKey(stateDirectory = defaultStateDirectory, { rotate = 
   }
   return key;
 }
-export function equalKey(actual, expected) {
+function equalKey(actual, expected) {
   const digest = value => createHash('sha256').update(value).digest();
   return timingSafeEqual(digest(typeof actual === 'string' ? actual : ''), digest(expected));
 }

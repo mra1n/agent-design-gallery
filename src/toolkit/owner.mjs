@@ -16,7 +16,7 @@ import { listSources, sourceDirectories, selectSources, relative } from './proje
 
 export const compareRanks = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0); return 0; };
 export const compareNames = (a, b) => { const x = [...(a ?? '')], y = [...(b ?? '')]; for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0); return x.length - y.length; };
-export function fileRank(selector, locator = null) {
+function fileRank(selector, locator = null) {
   const rank = locator === 'mapping_symbol' ? 0 : locator === 'mapping_symbol_region' ? 1 : 2;
   if (selector.file) return [0, 0, 0, 0, rank];
   if (selector.directory) return [1, -selector.directory.split('/').filter(Boolean).length, 0, 0, rank];

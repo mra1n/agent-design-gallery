@@ -1,16 +1,3 @@
-// Interval metrics retain overlap instead of adding concurrent wall time.
-export function intervalMetrics(spans, cutoff = Infinity, origin = 0) {
-  const ranges = spans.map(s => ({...s, a:Math.max(origin,s.start), b:Math.min(cutoff,s.end)})).filter(s => s.b > s.a);
-  const edges = ranges.flatMap(s => [[s.a,1],[s.b,-1]]).sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
-  let active=0, peak=0, wall=0, last=0;
-  for (const [at,delta] of edges) { if(active)wall+=at-last; active+=delta;peak=Math.max(peak,active);last=at; }
-  const sums = new Map();
-  for (const s of ranges) if(s.source) sums.set(s.source,(sums.get(s.source)??0)+s.b-s.a);
-  const maximum=[...sums].sort((a,b)=>b[1]-a[1])[0];
-  return {wallMs:wall,workMs:ranges.reduce((n,s)=>n+s.b-s.a,0),peakConcurrency:peak,
-    count:ranges.length, perSourceMax:maximum?{source:maximum[0],ms:maximum[1]}:null};
-}
-
 const category = name => /(?:GC|Scavenge|MarkCompact)/i.test(name)?'gc'
   : /(?:Decode Image|ImageDecodeTask|ImageDecoder::Decode)/.test(name)?'imageDecode'
   : /^(?:Paint|PrePaint|RasterTask|CompositeLayers|Layerize)$/.test(name)?'paint'

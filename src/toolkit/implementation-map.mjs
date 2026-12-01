@@ -15,7 +15,7 @@ const missing = error => ['ENOENT', 'ENOTDIR'].includes(error.code);
 const inside = (root, file) => { const rel = path.relative(root, file); return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
 const invalid = message => { throw new CliError('OWNER_MAP_INVALID', message); };
 
-export function parseImplementationMap(text) {
+function parseImplementationMap(text) {
   let value;
   try { value = JSON.parse(text); } catch { invalid('Invalid implementation.json JSON; repair the mapping file.'); }
   if (!keys(value, ['version', 'mappings', 'captureExemptions']) || ![1,2].includes(value.version) || !Array.isArray(value.mappings)) invalid('implementation.json needs version 1 or 2 and a mappings array.');

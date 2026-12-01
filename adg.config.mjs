@@ -16,9 +16,9 @@ const fixtureStates = {
   ...states,
   [comments.commentCanvas.fixture]: { ...states['scope-layer'], sidebar: false, camera: 'origin', origin: [48, 100], scale: 2 },
 };
-export const playerFixtureURL='/?asset=modules%2Fproject-switcher.tsx&frame=project-picker';
+const playerFixtureURL='/?asset=modules%2Fproject-switcher.tsx&frame=project-picker';
 // Exercise player chrome for a final state independently of the switcher’s real return actions.
-export async function endPlayerFixtureAtInstance(page) {
+async function endPlayerFixtureAtInstance(page) {
   await page.route(url => url.pathname.endsWith('/api/play') &&
     url.searchParams.get('scene') === '1' && url.searchParams.get('frame') === 'project-picker-instance', async route => {
     const response = await route.fetch();
@@ -27,8 +27,8 @@ export async function endPlayerFixtureAtInstance(page) {
   });
 }
 
-export const playbackFixture = (name) => /^(?:recent-updates-|flow-|board-play-|board-playable-|board-frame-filters$)/.test(name);
-export const playbackURL = (name) =>
+const playbackFixture = (name) => /^(?:recent-updates-|flow-|board-play-|board-playable-|board-frame-filters$)/.test(name);
+const playbackURL = (name) =>
   name.startsWith('flow-') ? playerFixtureURL :
     name.startsWith('recent-updates-') ? '/view/layer/modules?view=playable' : '/?fixture=' + encodeURIComponent(name);
 async function readyPlayback(page, name) {

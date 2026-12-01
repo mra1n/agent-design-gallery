@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseTokens } from './tokens.mjs';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { getKitAdapter } from './kit/index.mjs';
-export const starterTokens = `:root {
+const starterTokens = `:root {
   --font-ui: system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
   --canvas: #ffffff;

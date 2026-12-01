@@ -1,17 +1,8 @@
 // Pure board geometry. Board children use local coordinates; items use world coordinates.
-export function bounds(boxes) {
+function bounds(boxes) {
   if (!boxes.length) return { x: 0, y: 0, w: 1, h: 1 };
   const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
   return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y };
-}
-export function rows(blocks, limit, gapX, gapY, nextWidth) {
-  let x = 0, y = 0, height = 0;
-  return blocks.map(block => {
-    if (x && x + block.w > limit) { nextWidth?.(x + block.w); x = 0; y += height + gapY; height = 0; }
-    const placed = { ...block, x, y };
-    x += block.w + gapX; height = Math.max(height, block.h);
-    return placed;
-  });
 }
 
 export const boardGeometry = Object.freeze({

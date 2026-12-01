@@ -5,7 +5,7 @@ const declaration = '^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function\\*?|cl
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Lexical boundaries deliberately follow declaration lines, not parsed scopes. */
-export function exportBoundaries(text, file) {
+function exportBoundaries(text, file) {
   if (!javascript.test(file)) return [];
   return text.replaceAll('\r\n', '\n').split('\n').flatMap((line, index) => {
     const match = new RegExp(declaration + '([\\p{ID_Start}_$][\\p{ID_Continue}$]*)', 'u').exec(line);

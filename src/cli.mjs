@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs';
 import { VERSION, loadConfig } from './toolkit/config.mjs';
 import { CliError, createOutput, withHumanOutput } from './cli-output.mjs';
 
-export const commands = ['comments', 'open', 'link', 'serve', 'root', 'service', 'skill', 'migrate', 'init', 'check', 'render', 'compare', 'diff', 'review', 'owner', 'impact', 'inspect', 'motion'];
+const commands = ['comments', 'open', 'link', 'serve', 'root', 'service', 'skill', 'migrate', 'init', 'check', 'render', 'compare', 'diff', 'review', 'owner', 'impact', 'inspect', 'motion'];
 const targetOptions = '[--asset=<path> [--frame=<name>] | --group=<name> | --layer=<name> | --tokens] [--mode=query|path] [--base=<rev>]';
 const usage = {
   comments: '[[list] [--status=open|resolved|all] [--source=<path>] [--frame=<name>] | read <n> | reply <n> --author=<name> --message=<text> | resolve <n> --author=<name> [--message=<text>]] [--state-dir=<path>] [--json]',
@@ -52,11 +52,11 @@ const helpExamples = {
   diff: 'adg diff --base=HEAD --impacted --json',
   review: 'adg review --base=HEAD --json\nadg review --base=HEAD --format=embed --target=codex --json\nadg review --base=HEAD --format=embed --target=antigravity --json\nadg review --base=HEAD --format=png --json',
 };
-export function help(command) {
+function help(command) {
   if (command) return `Usage: adg ${command} ${usage[command]}\n\n${details[command]}${helpExamples[command] ? `\n\nExamples:\n${helpExamples[command]}` : ''}\n\n-h, --help  Show help\nExit codes: 0 success, 1 check/compare/diff problems, 2 usage/configuration/environment error.`;
   return `Usage: adg [open] [directory] [options]\n\n${commands.map(name => `  adg ${name} ${usage[name]}`).join('\n')}\n\nAny first argument that is not a command opens a directory. Use adg open check for a directory named check.\nRun adg <command> --help for details. -v, --version prints the installed version.`;
 }
-export function parseCli(args, env = process.env) {
+function parseCli(args, env = process.env) {
   let globalJson = false;
   while (args[0] === '--json') { globalJson = true; args = args.slice(1); }
   const explicit = commands.includes(args[0]), command = explicit ? args[0] : 'open';
@@ -228,13 +228,13 @@ const skillActions = ['list', 'path', 'install'];
 const skillTargetNames = ['codex', 'claude-code', 'antigravity', 'cursor', 'agents'];
 const commentActions = ['list', 'read', 'reply', 'resolve'];
 
-export function commandIdentity({ command, positionals = [], values }) {
+function commandIdentity({ command, positionals = [], values }) {
   const actions = command === 'root' ? rootActions : command === 'service' ? serviceActions : command === 'skill' ? skillActions : command === 'comments' ? commentActions : [];
   const action = positionals[0] ?? ((command === 'comments' || command === 'skill') && !values?.help ? 'list' : undefined);
   return actions.includes(action) ? `${command} ${action}` : command;
 }
 
-export function jsonRequested(args) {
+function jsonRequested(args) {
   const separator = args.indexOf('--');
   return (separator < 0 ? args : args.slice(0, separator)).includes('--json');
 }
@@ -334,7 +334,7 @@ async function dispatch({ command, values, positionals }, cwd, output, serviceOp
   const toolkit = await import('./toolkit/commands.mjs');
   return command === 'check' ? toolkit.check(config, positionals, values, output.log, output.progress) : toolkit.render(config, positionals, values, output.log);
 }
-export async function main(args = process.argv.slice(2), cwd = process.cwd(), {
+async function main(args = process.argv.slice(2), cwd = process.cwd(), {
   stdout = process.stdout.write.bind(process.stdout), stderr = process.stderr.write.bind(process.stderr),
   exit = code => { process.exitCode = code; },
   serviceOptions, skillOptions, openOptions, hubOptions, signals = process, stdoutEvents = process.stdout,

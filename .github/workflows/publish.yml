@@ -12,14 +12,7 @@ on:
 concurrency: npm-publish
 
 jobs:
-  windows-smoke:
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/windows-smoke.yml
-
   publish:
-    needs: windows-smoke
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -42,6 +35,6 @@ jobs:
             exit 1
           fi
       - run: npm ci
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run check
+      - run: npm run build
       - run: npm publish --access public

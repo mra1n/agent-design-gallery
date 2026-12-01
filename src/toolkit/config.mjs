@@ -25,7 +25,7 @@ export function requireMigration(directory) {
   }
 }
 
-export function discoverRoot(cwd = process.cwd()) {
+function discoverRoot(cwd = process.cwd()) {
   let directory = path.resolve(cwd), packageRoot;
   while (true) {
     requireMigration(directory);
@@ -60,7 +60,7 @@ function order(a, b) {
 
 // Intentionally small range grammar: exact, comparisons, ^, ~, AND and ||.
 // Unsupported syntax fails explicitly instead of silently accepting a version.
-export function satisfies(version, range) {
+function satisfies(version, range) {
   const actual = versionParts(version);
   if (typeof range !== 'string' || !range.trim()) throw new CliError('CONFIG_INVALID', 'Invalid requires; use a range such as >=0.3.0');
   const alternatives = range.split('||').map(branch => {

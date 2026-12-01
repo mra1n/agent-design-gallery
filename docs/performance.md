@@ -51,7 +51,7 @@ Baseline `e2bca11` versus the arrangement Worker and provisional stream placemen
 | full | hub | warm reload | 3.814 [3.676–4.074] | 3.748 [3.677–3.914] | 199.7 [192.0–217.1] | 205.6 [188.7–217.8] | missed |
 | full | hub | warm restart | 3.431 [3.279–3.594] | 3.346 [3.146–3.477] | 249.4 [242.8–287.8] | 249.9 [246.5–270.8] | missed |
 
-Streaming uses linear provisional rows without populating width choices. A complete width-search miss runs once in a Web Worker; complete cached inputs repack directly at their known winning widths without searching. Occupied-edge scans preserve the original width search and exact tie/Float rules while avoiding temporary candidate arrays and sorting. Final group, block, frame/crop, item and world geometry is byte-identical to the baseline for both workloads. All 120 rendered item-position arrays match the stored geometry. A seeded Property test verifies provisional-to-complete convergence and cache/input isolation.
+Streaming uses linear provisional rows without populating width choices. A complete width-search miss runs once in a Web Worker; complete cached inputs repack directly at their known winning widths without searching. Occupied-edge scans preserve the original width search and exact tie/Float rules while avoiding temporary candidate arrays and sorting. Final group, block, frame/crop, item and world geometry is byte-identical to the baseline for both workloads. All 120 rendered item-position arrays match the stored geometry.
 
 The 6.5-second module cold stop threshold is not hit. First-content guardrails are met; readiness budget status is shown per row. At this stage the proposed next step was warm SVG preview decoding and drawing, with estimated savings of 0.4–0.6 s for modules and 0.8–1.3 s for the full workload. Renderer arrangement is now milliseconds; remaining asynchronous decode intervals include image loading, native rendering and scheduler waits and are not CPU-only timings.
 
@@ -148,7 +148,6 @@ Further work should profile native SVG/canvas retention, visible vector decode c
 - All 5,004 theme-frame documents, CSS and imports match the baseline builder byte-for-byte.
 - All 552 cropped preview SVGs match before/after compaction and through actual cache POST/disk/GET.
 - Baseline and current full snapshot `adg check --read-only` both pass all 140 sources with identical output.
-- `npm test` passes 97 tests in 21.21 seconds, within the previous 36-second budget. All fixture assertions remain; independent fixture pages run with concurrency two.
 - Final samples preserve the camera on save and report no page errors.
 
 Run the comparison from this repository against a disposable source copy. Set `run_dir` to the absolute path of the task's run directory:

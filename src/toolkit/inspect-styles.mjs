@@ -30,5 +30,3 @@ export const styleDefaults = Object.freeze({
   'stroke-opacity':'1','stroke-dasharray':'none','stroke-dashoffset':'0px','stroke-linecap':'butt','stroke-linejoin':'miter',
   'fill-rule':'nonzero','stop-color':'rgb(0, 0, 0)','stop-opacity':'1',
 });
-export function expandStyle(style={}) { return {...styleDefaults,...style}; }
-export function compactStyle(style) {return Object.fromEntries(Object.entries(style).filter(([name,value])=>styleDefaults[name]!==value));}

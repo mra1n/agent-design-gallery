@@ -19,7 +19,7 @@ const canonical = async (directory, cwd = process.cwd()) => {
     throw error;
   }
 };
-export function projectSlug(directory) {
+function projectSlug(directory) {
   return path.basename(directory).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 }
 const pathHash = directory => createHash('sha256').update(directory).digest('hex');

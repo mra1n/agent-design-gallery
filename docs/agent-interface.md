@@ -1532,8 +1532,8 @@ cleanup must finish before `complete:true`. Detailed inspection freshly executes
 reuses exact-document/environment observations when eligible. Dynamic/external resources bypass observation reuse. The selected entry bundle is also checked conservatively for Date/Math.random calls, including helpers; these bypass reuse even when their rendered output is constant.
 
 The internal [live verification harness](../tooling/inspect-audit.mjs) compares expanded public scenes with fresh
-DOM/style/Range and AX reads. It is used by tests and acceptance, including box, inherited-style, token-scope and
-missing-theme corruption cases; its findings and counters are not part of inspect's public schema or exits.
+DOM/style/Range and AX reads. For acceptance, pass the JSON envelope's `data` from a frame-level
+`adg inspect --json` invocation to `auditInspection(data)` and review the returned findings and counts.
 
 ## Frame transition queries
 

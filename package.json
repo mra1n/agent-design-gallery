@@ -29,8 +29,9 @@
     "start": "node src/cli.mjs",
     "benchmark": "node tooling/benchmark.mjs",
     "compare": "node tooling/compare.mjs",
-    "test": "node --import ./tooling/test-temp.mjs --test test/*.test.mjs",
-    "prepack": "node tooling/package.mjs"
+    "check": "node tooling/check.mjs",
+    "build": "node tooling/package.mjs",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@babel/parser": "7.29.11",

@@ -40,7 +40,7 @@ function frameOwnsPart(frame, source, part) {
 function proposedFrame(source, frame) {
   return frame.proposed ? { source, frame: frame.name, scope: frame.proposed } : null;
 }
-export const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, input) {
+const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, input) {
   const { tokenNames = [], kit = false } = Array.isArray(input) ? { tokenNames: input, kit: false } : (input ?? {});
   const frame = document.querySelector('[data-adg-frame]'), box = frame.getBoundingClientRect(), problems = new Map();
   const add = (code, message) => problems.set(message, {code, message, line:null, column:null});

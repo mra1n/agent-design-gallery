@@ -169,7 +169,7 @@ function sequence(model,base,result) {
   });
   for(const entries of [model.createdActors,model.destroyedActors])for(const [id,index] of entries)entries.set(id,positions.get(String(index))??index);
 }
-export function overlayModels(current,base=null) {
+function overlayModels(current,base=null) {
   // Pele brands parse models internally. Consume the current model to keep that brand.
   const result={model:current,nodes:new Map(),edges:new Map(),changes:[],classes:[]};
   if(!['flowchart','state','sequence'].includes(current.type)||base&&base.type!==current.type) {
@@ -180,7 +180,7 @@ export function overlayModels(current,base=null) {
   return result;
 }
 const decode=value=>value.replace(/&(amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi,(_,s)=>s[0]==='#'?String.fromCodePoint(parseInt(s.slice(s[1]==='x'?2:1),s[1]==='x'?16:10)):({amp:'&',quot:'"',apos:"'",lt:'<',gt:'>'})[s]);
-export function stampOverlay(svg,overlay) {
+function stampOverlay(svg,overlay) {
   return svg.replace(/<g\b[^>]*>/g,tag=>{
     const classes=/\bclass="([^"]*)"/.exec(tag),id=/\bdata-id="([^"]*)"/.exec(tag);
     if(!classes||!id)return tag;

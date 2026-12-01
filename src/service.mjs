@@ -10,7 +10,7 @@ import { hubPublicOrigin } from './hub/project-link.mjs';
 import { CliError } from './cli-output.mjs';
 import { commandFailure } from './toolkit/results.mjs';
 
-export const SERVICE_LABEL = 'org.agent-design-gallery.hub';
+const SERVICE_LABEL = 'org.agent-design-gallery.hub';
 const execute = promisify(execFile);
 const xml = value => String(value).replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
@@ -19,7 +19,7 @@ const unxml = value => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => 
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
 })[entity]);
 
-export function renderLaunchAgent({ nodePath, cliPath, stateDirectory, port = 4310, publicOrigin }) {
+function renderLaunchAgent({ nodePath, cliPath, stateDirectory, port = 4310, publicOrigin }) {
   const args = [nodePath, cliPath, 'serve', '--port', String(port), '--state-dir', stateDirectory];
   const environment = publicOrigin ? `\n  <key>EnvironmentVariables</key><dict>\n    <key>ADG_PUBLIC_ORIGIN</key><string>${xml(publicOrigin)}</string>\n  </dict>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>

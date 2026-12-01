@@ -1,7 +1,6 @@
 name: Windows smoke
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -17,6 +16,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run check
+      - run: npm run build
       - run: node node_modules/playwright/cli.js install chromium
       - name: Check the nested motion sidecar
         working-directory: fixtures/windows-motion-smoke
