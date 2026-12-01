@@ -148,8 +148,9 @@ async function comparePair(browser, pair, thresholds, context) {
         return { ...pair, ...result,
           before: result.beforePng ? { ...pair.before, png: Buffer.from(result.beforePng, 'base64') } : pair.before,
           isolated: result.isolatedPng ? Buffer.from(result.isolatedPng, 'base64') : null,
-          bleedMask: result.bleedPng ? compressIndexedPng(Buffer.from(result.bleedPng, 'base64')) : null,
-          difference: compressIndexedPng(Buffer.from(result.png, 'base64')) };
+          // Indexed compression is synchronous and costly; writePair compresses only images it keeps.
+          bleedPng: result.bleedPng ? Buffer.from(result.bleedPng, 'base64') : null,
+          differencePng: Buffer.from(result.png, 'base64') };
       } finally { await compare.dispose(); }
     });
   } catch (error) { throw frameFailure(error, pair.row, pair.theme); }
@@ -174,7 +175,7 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
     afterSnapshot: pair.snapshots ? path.join(directory, 'after.snapshot.json') : null,
     parentCurrentSnapshot: pair.snapshots ? path.join(directory, 'parent-current.snapshot.json') : null,
     report: path.join(directory, 'comparison.json'), parentIsolated: pair.isolated ? path.join(directory, 'parent-isolated.png') : null,
-    bleedMask: pair.bleedMask ? path.join(directory, 'bleed-mask.png') : null,
+    bleedMask: pair.bleedPng ? path.join(directory, 'bleed-mask.png') : null,
   } : null;
   const beforeSize = pair.before?.size ?? null, afterSize = pair.after?.size ?? null;
   const reasons = [];
@@ -208,11 +209,15 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
   const shownInSummary = row.status === 'added' ||
     (row.status !== 'removed' && (row.previousSource || comparison.verdict === 'changed'));
   const embedCaptures = output || pngSummary;
-  if (reviewFormat !== 'rows' && !row.support && row.status !== 'moved' && (!pngSummary || shownInSummary)) {
+  const recorded = reviewFormat !== 'rows' && !row.support && row.status !== 'moved' && (!pngSummary || shownInSummary);
+  // Reviews show difference images only on changed cards; diff output directories keep every one.
+  const difference = directory || (recorded && !omitDifference && (comparison.verdict === 'changed' || row.previousSource))
+    ? compressIndexedPng(pair.differencePng) : null;
+  if (recorded) {
     reviewImages.set(comparison.id, {
       before: embedCaptures && pair.before ? `data:image/png;base64,${pair.before.png.toString('base64')}` : null,
       after: embedCaptures && pair.after ? `data:image/png;base64,${pair.after.png.toString('base64')}` : null,
-      difference: omitDifference ? null : `data:image/png;base64,${pair.difference.toString('base64')}`,
+      difference: omitDifference || !difference ? null : `data:image/png;base64,${difference.toString('base64')}`,
     });
   }
   if (!directory) return comparison;
@@ -220,11 +225,11 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
   await Promise.all([
     pair.before && writeFile(paths.before, pair.before.png),
     pair.after && writeFile(paths.after, pair.after.png),
-    writeFile(paths.difference, pair.difference),
+    writeFile(paths.difference, difference),
   ]);
   if (pair.snapshotFiles) await Promise.all(Object.entries(pair.snapshotFiles).map(([name, value]) => writeFile(paths[name], JSON.stringify(value, null, 2) + '\n')));
   if (pair.isolated) await writeFile(paths.parentIsolated, pair.isolated);
-  if (pair.bleedMask) await writeFile(paths.bleedMask, pair.bleedMask);
+  if (pair.bleedPng) await writeFile(paths.bleedMask, compressIndexedPng(pair.bleedPng));
   await writeFile(paths.report, JSON.stringify({ classifierVersion: 1, thresholds, comparison }, null, 2) + '\n');
   return comparison;
 }
