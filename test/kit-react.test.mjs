@@ -113,8 +113,10 @@ export function MockPrimitive({ children, variant = 'default', ...rest }) {
       exports: { './server': './server.js' },
     }),
     'node_modules/react-dom/server.js': reactDomServer,
-    'node_modules/mock-kit/package.json': JSON.stringify({ name: 'mock-kit', type: 'module', exports: { '.': './index.js' } }),
+    'node_modules/mock-kit/package.json': JSON.stringify({ name: 'mock-kit', type: 'module', exports: { '.': './index.js', './badge': './badge.cjs' } }),
     'node_modules/mock-kit/index.js': mockKitPkg,
+    // A CommonJS subpath whose named export only exists at runtime.
+    'node_modules/mock-kit/badge.cjs': `const { createElement } = require('react');\nObject.assign(exports, { MockBadge: ({ children }) => createElement('em', { 'data-slot': 'mock-badge' }, children) });\n`,
   });
 }
 
@@ -369,6 +371,15 @@ export function OverviewView({ heading }: { heading: string }) {
   });
   await assert.rejects(buildSource(config, path.join(config.design, 'surfaces/bad-pkg.tsx')), /Package unlisted-pkg is not allowed/);
   await assert.rejects(buildSource(config, path.join(config.design, 'surfaces/bad-path.tsx')), /leaves design\/ and configured kit roots/);
+
+  // A package subpath first used by a later source joins the shared package build
+  // and keeps CommonJS named exports and kit boundary markers.
+  writeFiles(root, {
+    'design/surfaces/badge.tsx': `import { Frame } from 'adg';\nimport { MockBadge } from 'mock-kit/badge';\nimport { MockPrimitive } from 'mock-kit';\nexport default () => <Frame name="badge" width={120} height={40}><MockPrimitive><MockBadge>New</MockBadge></MockPrimitive></Frame>;\n`,
+  });
+  const badge = await buildSource(config, path.join(config.design, 'surfaces/badge.tsx'), { write: false });
+  assert.match(badge.frames[0].html, /<em data-slot="mock-badge"[^>]*data-adg-kit=""[^>]*>New<\/em>/);
+  assert.match(badge.frames[0].html, /<div data-slot="mock-primitive"[^>]*data-adg-kit=""/);
 });
 
 test('Recurring: build-store, server watcher, and adg diff track & invalidate kit views and styles', async t => {

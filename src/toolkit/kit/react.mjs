@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +14,8 @@ import {
   resolveKitAlias,
 } from './config.mjs';
 import { renderReactFrames } from './react-runtime.mjs';
+import { loadVendor, VENDOR_GENERATION_TOKEN, VENDOR_GLOBAL } from './vendor.mjs';
+import { observationDynamicCode } from '../observation-dynamic.mjs';
 
 const reactRuntimeFile = fileURLToPath(new URL('./react-runtime.mjs', import.meta.url));
 const REACT_PACKAGE_SPECIFIERS = new Set([
@@ -77,6 +79,95 @@ function resolveReactUrls(physicalRoot) {
   };
 }
 
+function kitModule(name, urls) {
+  const helper = JSON.stringify(urls.runtimeHelper);
+  const reactUrl = JSON.stringify(urls.react);
+  const jsxUrl = JSON.stringify(urls['react/jsx-runtime']);
+  const jsxDevUrl = JSON.stringify(urls['react/jsx-dev-runtime']);
+  if (name === 'adg:react-adg') {
+    return {
+      loader: 'js',
+      contents: `import * as __R from ${reactUrl};
+import { createReactAdgModule } from ${helper};
+const __mod = createReactAdgModule(__R);
+export const Frame = __mod.Frame;
+export const Icon = __mod.Icon;
+export const registerComponent = __mod.registerComponent;
+export const registerArtwork = __mod.registerArtwork;
+export const artwork = __mod.artwork;
+`,
+    };
+  }
+  if (name === 'adg:design-jsx/jsx-runtime' || name === 'adg:design-jsx/jsx-dev-runtime') {
+    return {
+      loader: 'js',
+      contents: `import * as __R from ${reactUrl};
+import * as __J from ${jsxUrl};
+import * as __JD from ${jsxDevUrl};
+import { createDesignJsxRuntime } from ${helper};
+const __rt = createDesignJsxRuntime(__R, __J, __JD);
+export const Fragment = __rt.Fragment;
+export const jsx = __rt.jsx;
+export const jsxs = __rt.jsxs;
+export const jsxDEV = __rt.jsxDEV;
+`,
+    };
+  }
+  if (name === 'adg:kit-jsx/jsx-runtime' || name === 'adg:kit-jsx/jsx-dev-runtime') {
+    return {
+      loader: 'js',
+      contents: `import * as __J from ${jsxUrl};
+import * as __JD from ${jsxDevUrl};
+import { createKitJsxRuntime } from ${helper};
+const __rt = createKitJsxRuntime(__J, __JD);
+export const Fragment = __rt.Fragment;
+export const jsx = __rt.jsx;
+export const jsxs = __rt.jsxs;
+export const jsxDEV = __rt.jsxDEV;
+`,
+    };
+  }
+  if (name === 'adg:kit-react') {
+    return {
+      loader: 'js',
+      contents: `import * as __R from ${reactUrl};
+import __D from ${reactUrl};
+import { wrapKitCreateElement } from ${helper};
+export * from ${reactUrl};
+const __base = __D ?? __R;
+export const createElement = wrapKitCreateElement(__R.createElement ?? __base.createElement);
+export default Object.assign({}, __base, { createElement });
+`,
+    };
+  }
+  return undefined;
+}
+
+// Package specifiers written in design sources and kit roots, used to seed the
+// first vendor build so later sources rarely need another generation.
+function projectPackageSpecifiers(config, physicalRoot, base) {
+  const found = new Set();
+  const pattern = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
+  const visit = directory => {
+    let entries;
+    try { entries = readdirSync(directory, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) { visit(file); continue; }
+      if (!/\.[cm]?[jt]sx?$/.test(entry.name) || /\.d\.[cm]?ts$/.test(entry.name)) continue;
+      for (const [, specifier] of readFileSync(file, 'utf8').matchAll(pattern)) {
+        if (specifier.startsWith('.') || !matchesAllowedPackage(specifier, config.kit.packages)) continue;
+        // Asset subpaths (SVG, CSS, JSON) stay in the source bundler.
+        if (/\.(?![cm]?js$)[a-z0-9]+$/i.test(specifier) || specifier.includes('?')) continue;
+        found.add(specifier);
+      }
+    }
+  };
+  for (const directory of new Set([base, ...config.kit.roots.map(root => path.resolve(physicalRoot, root))])) visit(directory);
+  return [...found];
+}
+
 export const reactAdapter = {
   engine: 'react',
   runtimePackages: [...REACT_PACKAGE_SPECIFIERS],
@@ -109,6 +200,7 @@ export function Icon(props: IconProps): any;
     allowLegacy,
     extraCss,
     registeredSource,
+    externalPackages = true,
   }) {
     const urls = resolveReactUrls(physicalRoot);
     const packageJson = path.join(physicalRoot, 'package.json');
@@ -117,43 +209,96 @@ export function Icon(props: IconProps): any;
       await read(packageJson, 'utf8');
     }
 
+    // React imports inside design sources, kit UI files and packages resolve to
+    // ADG's wrappers so kit boundaries stay marked; shared by the vendor build.
+    const resolveReact = args => {
+      if (args.namespace === 'adg-kit') {
+        if (REACT_PACKAGE_SPECIFIERS.has(args.path) && urls[args.path]) {
+          return { path: urls[args.path], external: true };
+        }
+        if (args.path === urls.runtimeHelper || args.path.startsWith('file://')) {
+          return { path: args.path, external: true };
+        }
+      }
+      if (!REACT_PACKAGE_SPECIFIERS.has(args.path)) return null;
+      const url = urls[args.path];
+      if (!url) {
+        return { errors: [{ text: `React package ${args.path} is unavailable in project node_modules` }] };
+      }
+      if (args.importer && isWithinDirectory(args.importer, base)) {
+        if (args.path === 'react/jsx-runtime') return { path: 'adg:design-jsx/jsx-runtime', namespace: 'adg-kit' };
+        if (args.path === 'react/jsx-dev-runtime') return { path: 'adg:design-jsx/jsx-dev-runtime', namespace: 'adg-kit' };
+        return { path: url, external: true };
+      }
+      if (args.importer && isKitUiFile(args.importer, config.kit, physicalRoot)) {
+        if (args.path === 'react/jsx-runtime') return { path: 'adg:kit-jsx/jsx-runtime', namespace: 'adg-kit' };
+        if (args.path === 'react/jsx-dev-runtime') return { path: 'adg:kit-jsx/jsx-dev-runtime', namespace: 'adg-kit' };
+        if (args.path === 'react') return { path: 'adg:kit-react', namespace: 'adg-kit' };
+        return { path: url, external: true };
+      }
+      return { path: url, external: true };
+    };
+    const loadKitModule = args => kitModule(args.path, urls);
+
+    // Allowed npm packages come from the thread's vendor build (see vendor.mjs)
+    // instead of being re-bundled and re-evaluated by every source build.
+    // Non-JavaScript package files (SVG, CSS, JSON) still go through esbuild.
+    const vendorSpecifiers = new Set();
+    // esbuild loads files concurrently; keep imported stylesheets in bundle
+    // (import) order so their cascade does not depend on load timing.
+    const cssImports = new Map();
+    const collectCss = metafile => {
+      // Walk the import graph from the entry in source order (empty CSS modules are absent from outputs).
+      const inputs = metafile.inputs, imported = new Set(Object.values(inputs).flatMap(input => input.imports.map(item => item.path)));
+      const order = [], seen = new Set();
+      const visit = name => {
+        if (seen.has(name) || !inputs[name]) return;
+        seen.add(name);
+        for (const item of inputs[name].imports) visit(item.path);
+        order.push(name);
+      };
+      for (const name of Object.keys(inputs)) if (!imported.has(name)) visit(name);
+      const rank = file => { const index = order.indexOf(`kit-css:${file}`); return index < 0 ? order.length : index; };
+      for (const file of [...cssImports.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))) extraCss.push(cssImports.get(file));
+    };
+    const vendorPackage = async (api, args) => {
+      const result = await api.resolve(args.path, {
+        kind: args.kind, importer: args.importer, resolveDir: args.resolveDir,
+        pluginData: { adgPackageProbe: true },
+      });
+      if (result.errors.length || result.external || !/\.[cm]?js$/.test(result.path)) return undefined;
+      vendorSpecifiers.add(args.path);
+      return { path: args.path, namespace: 'adg-vendor-ref' };
+    };
+    const vendorPlugin = {
+      name: 'adg-kit-vendor',
+      setup(api) {
+        api.onResolve({ filter: /^react(?:-dom)?(?:\/.*)?$/ }, args => resolveReact(args) ?? undefined);
+        api.onResolve({ filter: /.*/, namespace: 'adg-kit' }, args => resolveReact(args) ?? undefined);
+        api.onLoad({ filter: /.*/, namespace: 'adg-kit' }, loadKitModule);
+      },
+    };
+    const link = async executable => {
+      if (!vendorSpecifiers.size) return { executable, dynamic: false };
+      const { generation, dynamic } = await loadVendor(`${physicalRoot}\0${urls.react}`, [...vendorSpecifiers],
+        { plugin: vendorPlugin, resolveDir: physicalRoot, dynamic: observationDynamicCode,
+          seed: () => projectPackageSpecifiers(config, physicalRoot, base) });
+      return { executable: executable.replaceAll(VENDOR_GENERATION_TOKEN, generation), dynamic };
+    };
+
     const plugin = {
       name: 'adg-kit-react',
       setup(api) {
         api.onResolve({ filter: /.*/ }, args => {
+          if (args.pluginData?.adgPackageProbe) return undefined;
           if (args.path === 'adg:self') return { path: args.importer };
           if (args.path.startsWith('adg:art-bytes:')) {
             return { path: args.path.slice('adg:art-bytes:'.length), namespace: 'art-bytes' };
           }
           if (args.path === 'adg') return { path: 'adg:react-adg', namespace: 'adg-kit' };
 
-          if (args.namespace === 'adg-kit') {
-            if (REACT_PACKAGE_SPECIFIERS.has(args.path) && urls[args.path]) {
-              return { path: urls[args.path], external: true };
-            }
-            if (args.path === urls.runtimeHelper || args.path.startsWith('file://')) {
-              return { path: args.path, external: true };
-            }
-          }
-
-          if (REACT_PACKAGE_SPECIFIERS.has(args.path)) {
-            const url = urls[args.path];
-            if (!url) {
-              return { errors: [{ text: `React package ${args.path} is unavailable in project node_modules` }] };
-            }
-            if (args.importer && isWithinDirectory(args.importer, base)) {
-              if (args.path === 'react/jsx-runtime') return { path: 'adg:design-jsx/jsx-runtime', namespace: 'adg-kit' };
-              if (args.path === 'react/jsx-dev-runtime') return { path: 'adg:design-jsx/jsx-dev-runtime', namespace: 'adg-kit' };
-              return { path: url, external: true };
-            }
-            if (args.importer && isKitUiFile(args.importer, config.kit, physicalRoot)) {
-              if (args.path === 'react/jsx-runtime') return { path: 'adg:kit-jsx/jsx-runtime', namespace: 'adg-kit' };
-              if (args.path === 'react/jsx-dev-runtime') return { path: 'adg:kit-jsx/jsx-dev-runtime', namespace: 'adg-kit' };
-              if (args.path === 'react') return { path: 'adg:kit-react', namespace: 'adg-kit' };
-              return { path: url, external: true };
-            }
-            return { path: url, external: true };
-          }
+          const react = resolveReact(args);
+          if (react) return react;
 
           if (args.importer && isInNodeModules(args.importer)) {
             return undefined;
@@ -171,7 +316,7 @@ export function Icon(props: IconProps): any;
 
           if (args.kind !== 'entry-point' && !cleanSpecifier.startsWith('.') && !aliasTarget) {
             if (matchesAllowedPackage(args.path, config.kit.packages)) {
-              return undefined;
+              return externalPackages && !urlImport ? vendorPackage(api, args) : undefined;
             }
             return {
               errors: [{
@@ -226,72 +371,15 @@ export function Icon(props: IconProps): any;
           return { path: resolved };
         });
 
-        api.onLoad({ filter: /.*/, namespace: 'adg-kit' }, args => {
-          const helper = JSON.stringify(urls.runtimeHelper);
-          const reactUrl = JSON.stringify(urls.react);
-          const jsxUrl = JSON.stringify(urls['react/jsx-runtime']);
-          const jsxDevUrl = JSON.stringify(urls['react/jsx-dev-runtime']);
+        api.onLoad({ filter: /.*/, namespace: 'adg-kit' }, loadKitModule);
 
-          if (args.path === 'adg:react-adg') {
-            return {
-              loader: 'js',
-              contents: `import * as __R from ${reactUrl};
-import { createReactAdgModule } from ${helper};
-const __mod = createReactAdgModule(__R);
-export const Frame = __mod.Frame;
-export const Icon = __mod.Icon;
-export const registerComponent = __mod.registerComponent;
-export const registerArtwork = __mod.registerArtwork;
-export const artwork = __mod.artwork;
-`,
-            };
-          }
-          if (args.path === 'adg:design-jsx/jsx-runtime' || args.path === 'adg:design-jsx/jsx-dev-runtime') {
-            return {
-              loader: 'js',
-              contents: `import * as __R from ${reactUrl};
-import * as __J from ${jsxUrl};
-import * as __JD from ${jsxDevUrl};
-import { createDesignJsxRuntime } from ${helper};
-const __rt = createDesignJsxRuntime(__R, __J, __JD);
-export const Fragment = __rt.Fragment;
-export const jsx = __rt.jsx;
-export const jsxs = __rt.jsxs;
-export const jsxDEV = __rt.jsxDEV;
-`,
-            };
-          }
-          if (args.path === 'adg:kit-jsx/jsx-runtime' || args.path === 'adg:kit-jsx/jsx-dev-runtime') {
-            return {
-              loader: 'js',
-              contents: `import * as __J from ${jsxUrl};
-import * as __JD from ${jsxDevUrl};
-import { createKitJsxRuntime } from ${helper};
-const __rt = createKitJsxRuntime(__J, __JD);
-export const Fragment = __rt.Fragment;
-export const jsx = __rt.jsx;
-export const jsxs = __rt.jsxs;
-export const jsxDEV = __rt.jsxDEV;
-`,
-            };
-          }
-          if (args.path === 'adg:kit-react') {
-            return {
-              loader: 'js',
-              contents: `import * as __R from ${reactUrl};
-import __D from ${reactUrl};
-import { wrapKitCreateElement } from ${helper};
-export * from ${reactUrl};
-const __base = __D ?? __R;
-export const createElement = wrapKitCreateElement(__R.createElement ?? __base.createElement);
-export default Object.assign({}, __base, { createElement });
-`,
-            };
-          }
-        });
+        api.onLoad({ filter: /.*/, namespace: 'adg-vendor-ref' }, args => ({
+          loader: 'js',
+          contents: `module.exports = globalThis[${JSON.stringify(VENDOR_GLOBAL)}](${JSON.stringify(VENDOR_GENERATION_TOKEN)}, ${JSON.stringify(args.path)});\n`,
+        }));
 
         api.onLoad({ filter: /.*/, namespace: 'kit-css' }, async args => {
-          extraCss.push(await read(args.path, 'utf8'));
+          cssImports.set(args.path, await read(args.path, 'utf8'));
           return { contents: '', loader: 'js' };
         });
 
@@ -354,6 +442,9 @@ export default Object.assign({}, __base, { createElement });
     return {
       plugin,
       urls,
+      externalPackages,
+      link,
+      collectCss,
     };
   },
 

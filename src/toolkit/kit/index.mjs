@@ -30,5 +30,7 @@ export function kitFingerprintFiles() {
     'index.mjs',
     'react.mjs',
     'react-runtime.mjs',
+    'vendor.mjs',
+    '../observation-dynamic.mjs',
   ].map(file => new URL(`./${file}`, import.meta.url));
 }

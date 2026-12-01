@@ -117,7 +117,7 @@ export default {
 - `engine`: `'react'` is supported now (`'vue'` is reserved for a future adapter on the same contract and currently raises `CONFIG_INVALID`).
 - `paths`: project-root-relative TypeScript/bundler alias map (for example `{ '@/': 'frontend/' }`).
 - `roots` and `ui`: project-root-relative directories readable from `design/` (`kit.ui` identifies pure UI kit primitives).
-- `packages`: allowlisted bare npm packages resolved from the consumer's `node_modules` alongside the engine runtime (`react`, `react-dom/server`). Transitive imports inside `node_modules` resolve normally; unlisted direct imports are rejected.
+- `packages`: allowlisted bare npm packages resolved from the consumer's `node_modules` alongside the engine runtime (`react`, `react-dom/server`). Transitive imports inside `node_modules` resolve normally; unlisted direct imports are rejected. JavaScript package entries load from a shared per-thread vendor build, so module-level package state (counters, locale or configuration setters) persists across sources built by the same worker, as React's does. Keep frame rendering independent of such state.
 - `css`: optional project-root-relative stylesheets compiled alongside `design/tokens.css`.
 - `tokens`: `'tailwind-kit'` (default when `kit` is enabled) preserves Tailwind v4 default structural scales (`--color-black`, `--color-white`, radii, spacing, shadows) while overlaying `design/tokens.css`; `'strict'` strips Tailwind defaults as in non-kit projects.
 

@@ -12,6 +12,8 @@ import { decodeHTML } from 'entities';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { frameDocument } from './frame-document.mjs';
 import { getKitAdapter } from './kit/index.mjs';
+import { VendorUnavailable } from './kit/vendor.mjs';
+import { observationDynamicCode } from './observation-dynamic.mjs';
 const require = createRequire(import.meta.url);
 const runtime = fileURLToPath(new URL('./runtime.mjs', import.meta.url));
 const tailwind = path.dirname(require.resolve('tailwindcss/package.json'));
@@ -94,7 +96,7 @@ export async function buildSource(config, file, options = {}) {
     throw new CliError(code === 'INTERNAL_ERROR' ? 'SOURCE_BUILD_FAILED' : code, error.message, { cause: error });
   }
 }
-async function buildDesignSource(config, file, { write = true, allowLegacy = true, snapshot, browser, files, framesOnly = false } = {}) {
+async function buildDesignSource(config, file, { write = true, allowLegacy = true, snapshot, browser, files, framesOnly = false, bundlePackages = false } = {}) {
   if (file.endsWith('.mmd')) return (await import('./arch.mjs')).buildArch(config,file,{snapshot,browser});
   if (write) refreshTypes(config);
   const read = (name, encoding) => {
@@ -123,6 +125,7 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
     kitContext = await adapter.createBuildContext({
       config, file, base, physicalRoot, files, snapshot, read,
       dependencies, imports, sources, allowLegacy, extraCss, registeredSource,
+      externalPackages: !bundlePackages,
     });
     buildPlugins = [kitContext.plugin];
     esbuildJsxOptions = adapter.esbuildOptions();
@@ -175,9 +178,18 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
     // Retain esbuild's human diagnostics and details while carrying the owning boundary's code.
     throw Object.assign(new CliError(typed.code, error.message, { cause: error, context: typed.context }), { errors: error.errors });
   });
-  const executable=result.outputFiles[0].text;
-  // Conservative cache eligibility hint from this entry's bundled helpers; quoted copy is not code.
-  const observationDynamic=/\b(?:(?:Date\s*\.\s*now|Math\s*\.\s*random)\s*\(|(?:new\s+)?Date\s*\()/.test(executable.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,'""'));
+  let executable=result.outputFiles[0].text, vendorDynamic=false;
+  kitContext?.collectCss?.(result.metafile);
+  if (kitContext?.link) {
+    try { ({ executable, dynamic: vendorDynamic } = await kitContext.link(executable)); }
+    catch (error) {
+      // Packages esbuild cannot split into the shared vendor build are bundled into this source instead.
+      if (error instanceof VendorUnavailable) return buildDesignSource(config, file, { write, allowLegacy, snapshot, browser, files, framesOnly, bundlePackages: true });
+      throw error;
+    }
+  }
+  // Conservative cache eligibility hint from this entry's bundled helpers and the packages it reads.
+  const observationDynamic=vendorDynamic || observationDynamicCode(executable);
   const mod = await import(`data:text/javascript;base64,${Buffer.from(executable).toString('base64')}#${++evaluation}`);
   const sourceName = path.relative(base, file).split(path.sep).join('/');
   const parts = Object.keys(mod).filter(name => {

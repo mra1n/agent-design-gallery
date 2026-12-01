@@ -2,20 +2,29 @@ import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { availableParallelism, totalmem } from 'node:os';
 import { mkdir, readFile, writeFile, rename, readdir, stat, unlink, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { perfSpan } from '../perf.mjs';
 import { CliError, errorCatalog } from '../cli-output.mjs';
 import { kitFingerprintFiles } from './kit/index.mjs';
+// Loaded for its main-thread exit hook, which removes worker-built kit vendor builds.
+import './kit/vendor.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const aborted = () => Object.assign(new Error('Build superseded'), { name: 'AbortError' });
 const memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024;
-const workerLimit = 2, recycleAfter = 32;
+// Builds wait mostly on the esbuild service, so a few workers scale with cores
+// while each keeps a bounded heap.
+const workerLimit = Math.max(2, Math.min(6, availableParallelism() - 2, Math.floor(totalmem() / 2 ** 32)));
+const workerHeapMb = 1024, recycleAfter = 32;
+// Evaluated build modules stay in a worker's module map, so retire a worker
+// once its heap crosses half its limit instead of waiting for an out-of-memory exit.
+const recycleHeapBytes = workerHeapMb * 1024 * 1024 / 2;
 
 export class BuildPool {
   slots = new Set(); retiring = new Set(); queue = []; nextId = 0; closed = false;
-  counters = { attempts: 0, spawned: 0, recycled: 0, cancelled: 0 };
+  counters = { attempts: 0, spawned: 0, recycled: 0, cancelled: 0, retried: 0 };
   run(payload, signal) {
     return new Promise((resolve, reject) => {
       if (this.closed || signal.aborted) return reject(aborted());
@@ -62,7 +71,7 @@ export class BuildPool {
     this.retiring.add(done);
   }
   create() {
-    const slot = { worker: new Worker(new URL('./build-worker.mjs', import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: 256 },stdout:true,stderr:true }), attempts: 0, job: null };
+    const slot = { worker: new Worker(new URL('./build-worker.mjs', import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: workerHeapMb },stdout:true,stderr:true }), attempts: 0, job: null };
     slot.worker.stdout.pipe(process.stderr);slot.worker.stderr.pipe(process.stderr);
     this.slots.add(slot); this.counters.spawned++;
     slot.worker.on('message', message => {
@@ -71,13 +80,18 @@ export class BuildPool {
       slot.heapBytes = message.heapBytes;
       const failure=message.error && Object.assign(Object.hasOwn(errorCatalog,message.error.code) ? new CliError(message.error.code,message.error.message,{context:message.error.context}) : new Error(message.error.message),message.error);
       this.finish(job, failure || null, message.result);
-      if (slot.attempts >= recycleAfter) { this.counters.recycled++; this.retire(slot); }
+      if (slot.attempts >= recycleAfter || slot.heapBytes > recycleHeapBytes) { this.counters.recycled++; this.retire(slot); }
       else slot.worker.unref();
       this.drain();
     });
     const failed = error => {
       if (slot.retired) return;
-      if (slot.job) this.finish(slot.job, new CliError('INTERNAL_ERROR',error.message,{cause:error}));
+      const job = slot.job; slot.job = null;
+      // A heap exit says more about the worker's accumulated modules than the
+      // source; give the job one fresh worker before reporting it.
+      if (job && !job.done && error?.code === 'ERR_WORKER_OUT_OF_MEMORY' && !job.retried) {
+        job.retried = true; this.counters.retried++; this.queue.unshift(job);
+      } else if (job) this.finish(job, new CliError('INTERNAL_ERROR',error.message,{cause:error}));
       this.retire(slot); this.drain();
     };
     slot.worker.on('error', failed);
