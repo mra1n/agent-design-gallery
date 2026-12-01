@@ -2,6 +2,9 @@ import * as css from 'css-tree';
 import { parseFragment, serialize } from 'parse5';
 import { embeddedArtStylesheet } from '../../public/art-styles.js';
 
+const staticMotionLayer = 'adg-review-static';
+const staticMotionRule = `@layer ${staticMotionLayer}{*,*::before,*::after{animation:none!important}}`;
+
 function embeddedStylesheet(node) {
   if (node.tagName !== 'link' || node.attrs.some(attr => attr.name === 'disabled') ||
       node.attrs.find(attr => attr.name === 'rel')?.value.toLowerCase() !== 'stylesheet') return null;
@@ -277,7 +280,8 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
       const stylesheet = defaults && source.css.endsWith(defaults)
         ? source.css.slice(0, -defaults.length) + defaults.replaceAll(';background:var(--canvas)', '')
         : source.css;
-      descriptor.style = storeStyle(stylesheet, framed);
+      // The first layer takes precedence over important rules in the specimen.
+      descriptor.style = storeStyle(`@layer ${staticMotionLayer};${stylesheet}\n${staticMotionRule}`, framed);
     }
     attributes = internAttributes(pending.map(record => record.fragment));
     for (const { index, frame, fragment, descriptor } of pending) {
