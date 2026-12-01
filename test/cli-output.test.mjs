@@ -251,4 +251,7 @@ test('review embed target resolves explicit choice, host declaration and legacy 
   assert.equal(parseCli(['review', '--base=HEAD', '--no-difference'], {}).values['no-difference'], true);
   assert.throws(() => parseCli(['review', '--base=HEAD', '--format=embed', '--no-difference'], {}), { code: 'USAGE_INVALID' });
   assert.throws(() => parseCli(['review', '--base=HEAD', '--format=png', '--no-difference'], {}), { code: 'USAGE_INVALID' });
+  assert.equal(parseCli(['review', '--base=HEAD', '--max-frames=0'], {}).values['max-frames'], '0');
+  assert.throws(() => parseCli(['review', '--base=HEAD', '--format=embed', '--max-frames=4'], {}), { code: 'USAGE_INVALID' });
+  assert.throws(() => parseCli(['review', '--base=HEAD', '--max-frames=-1'], {}), { code: 'USAGE_INVALID' });
 });

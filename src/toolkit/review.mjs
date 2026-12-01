@@ -88,13 +88,16 @@ async function observeUnchanged(session, theme) {
 }
 
 const maxEmbedCards = 8;
+const defaultHtmlCards = 16;
 const codexEmbedByteLimit = 1_000_000;
 
-function selectEmbedEntries(model, comparisons, groups) {
+// Priority order shared by embed and capped HTML: proposed additions, additions,
+// direct changes, then inherited representatives (and, for embed, outliers).
+function selectEntries(model, comparisons, groups, limit, { outliers = true } = {}) {
   const byId = new Map([...model.sections.added, ...model.sections.changed].map(entry => [identity(entry), entry]));
   const selected = [], seen = new Set();
   const push = entry => {
-    if (!entry || selected.length >= maxEmbedCards) return;
+    if (!entry || selected.length >= limit) return;
     const key = identity(entry);
     if (seen.has(key)) return;
     seen.add(key);
@@ -105,20 +108,27 @@ function selectEmbedEntries(model, comparisons, groups) {
   for (const entry of model.sections.changed) if (entry.change?.kind !== 'inherited') push(entry);
   for (const group of groups ?? []) {
     if (group.representative) push(byId.get(identity(group.representative)));
-    for (const outlier of group.outliers ?? []) push(byId.get(identity(outlier)));
+    if (outliers) for (const outlier of group.outliers ?? []) push(byId.get(identity(outlier)));
   }
   return selected;
 }
 
-function buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference = false) {
+function buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference = false, maxFrames = defaultHtmlCards) {
   const comparisons = new Map(data.comparisons.filter(row => row.theme === theme).map(row => [identity(row), row]));
   const allEntries = [...model.sections.added, ...model.sections.changed];
   const embed = format === 'embed';
-  const selected = embed ? selectEmbedEntries(model, comparisons, data.review.groups) : [
+  const full = [
     ...model.sections.added,
     ...model.sections.changed.filter(entry => entry.change?.kind !== 'inherited'),
     ...model.groups.map(group => group.representative),
   ];
+  // Large refactors would otherwise inline every frame's markup into one document.
+  const selected = embed ? selectEntries(model, comparisons, data.review.groups, maxEmbedCards)
+    : maxFrames && full.length > maxFrames
+      ? selectEntries(model, comparisons, data.review.groups, maxFrames, { outliers: false }) : full;
+  const chosen = new Set(selected.map(identity));
+  const unpreviewed = embed ? [] : full.filter(entry => !chosen.has(identity(entry)))
+    .map(entry => ({ source: entry.source, frame: entry.frame, status: entry.status, change: entry.change, origin: locate(entry) }));
 
   function render(entries) {
     const { compileFrame, assets } = compileSpecimens({ built, theme, inlineArt: !embed });
@@ -133,7 +143,7 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
         proposed: row?.proposed ?? null, note: row?.note?.after ?? row?.note?.before ?? null };
     });
     const report = { title: model.label, theme, base: model.base.sha, head: model.current.head, counts: model.counts, cards,
-      omitted: allEntries.length - entries.length,
+      omitted: allEntries.length - entries.length, unpreviewed,
       groups: data.review.groups, removed: model.sections.removed.map(entry => ({ ...entry, origin: locate(entry, true) })),
       moved: model.movePairs.map(({ before, after }) => ({ before: locate(before, true), after: locate(after) })), failures: model.failures,
       captureExemptions: model.captureExemptions };
@@ -141,12 +151,12 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
   }
 
   let document = render(selected);
-  if (target !== 'codex' || Buffer.byteLength(document) < codexEmbedByteLimit) return document;
+  if (target !== 'codex' || Buffer.byteLength(document) < codexEmbedByteLimit) return { document, unpreviewed: unpreviewed.length };
   for (let count = selected.length; count > 0 && Buffer.byteLength(document) >= codexEmbedByteLimit; count--) {
     document = render(selected.slice(0, count - 1));
   }
-  return Buffer.byteLength(document) < codexEmbedByteLimit ? document
-    : '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>';
+  return { unpreviewed: 0, document: Buffer.byteLength(document) < codexEmbedByteLimit ? document
+    : '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>' };
 }
 
 /** Generate a standalone, single-theme review without starting a viewer. */
@@ -203,7 +213,7 @@ export async function review(config, values, { log = console.log, stateDirectory
 
   const temporary = `${destination}.${randomUUID()}.tmp`;
   await mkdir(path.dirname(destination), { recursive: true });
-  let bytes;
+  let bytes, unpreviewed = null;
   try {
     if (format === 'png') {
       const browser = await launch();
@@ -214,7 +224,10 @@ export async function review(config, values, { log = console.log, stateDirectory
         await browser.close();
       }
     } else {
-      await writeFile(temporary, buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference));
+      const html = buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference,
+        values['max-frames'] === undefined ? defaultHtmlCards : Number(values['max-frames']));
+      if (format === 'html') unpreviewed = html.unpreviewed;
+      await writeFile(temporary, html.document);
     }
     ({ size: bytes } = await stat(temporary));
     await rename(temporary, destination);
@@ -223,7 +236,7 @@ export async function review(config, values, { log = console.log, stateDirectory
   }
   const result = { path: destination, ...(localUrl ? { localUrl } : {}), format, ...(target ? { target } : {}), base: model.base, current: model.current, theme, counts: model.counts, groups: data.review.groups,
     mode: values.exact ? 'exact' : 'hybrid', structureMatches: skipped.size, pixelComparisons: data.summary.comparisons,
-    complete: model.complete, failures: model.failures, bytes, generationMs: performance.now() - started };
+    complete: model.complete, failures: model.failures, bytes, ...(unpreviewed !== null ? { unpreviewed } : {}), generationMs: performance.now() - started };
   if (model.captureExemptions?.length) {
     result.captureExemptions = model.captureExemptions;
     result.counts.captureExemptions = model.captureExemptions.length;

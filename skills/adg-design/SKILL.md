@@ -83,7 +83,7 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    adg review --base="$base" --format=png --json
    ```
 
-   Share the artifact path returned in `data.path`. When interactive board review, Playable transitions, or pinned comments are helpful, also offer `adg open` or a `adg link` URL.
+   Share the artifact path returned in `data.path`. Full HTML previews 16 prioritized frames and lists the rest by name (`data.unpreviewed`); add `--max-frames=0` only when an approval needs every frame previewed. When interactive board review, Playable transitions, or pinned comments are helpful, also offer `adg open` or a `adg link` URL.
 
 5. **Hard stop:** do **not** implement a new visual direction or redesign in application code until the user approves the proposed frames.
 

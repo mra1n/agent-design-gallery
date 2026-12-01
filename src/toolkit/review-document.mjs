@@ -23,16 +23,20 @@ function originHtml(origin) {
 }
 
 export function reviewDocument(report, { properties, styleChunks, styles, templates }) {
-  const { title, theme, base, head, cards, counts, groups, removed, moved, failures } = report;
+  const { title, theme, base, head, cards, counts, groups, removed, moved, failures, unpreviewed = [] } = report;
   const byKey = new Map(cards.map(card => [key(card), card]));
   const added = cards.filter(card => card.status === 'added');
   const direct = cards.filter(card => card.status === 'changed' && card.change?.kind !== 'inherited');
+  const unpreviewedNames = kind => {
+    const names = unpreviewed.filter(kind).map(frame => originHtml(frame.origin));
+    return names.length ? `<p class="unpreviewed-label">Not previewed</p>${namesHtml(names)}` : '';
+  };
   const cssText = value => value.replace(/<\/style/gi, '<\\/style');
   const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const sections = [
-    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card)).join('') },
-    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card)).join('') },
+    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card)).join('') + unpreviewedNames(frame => frame.status === 'added') },
+    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card)).join('') + unpreviewedNames(frame => frame.status === 'changed' && frame.change?.kind !== 'inherited') },
     { id: 'inherited', title: 'Inherited changes', count: counts.inherited, html: () => groups.map((group, index) => inheritedHtml(group, index, byKey)).join('') },
     { id: 'removed', title: 'Removed', count: counts.removed, html: () => namesHtml(removed.map(frame => originHtml(frame.origin))) },
     { id: 'moved', title: 'Moved', count: counts.moved, html: () => namesHtml(moved.map(({ before, after }) =>
@@ -67,6 +71,7 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
     <main>
       ${failures.length ? `<section class="failures" role="alert"><h2>Some sources could not be built</h2><ul>${failures.map(failure =>
         `<li><code>${escape(failure.source)}</code> (${escape(failure.side)}) · ${escape(failure.message)}</li>`).join('')}</ul></section>` : ''}
+      ${unpreviewed.length ? `<p class="preview-limit" role="status">Showing ${cards.length} of ${cards.length + unpreviewed.length} frame previews. The rest are listed by name; rerun with <code>--max-frames=0</code> to preview every frame.</p>` : ''}
       ${sections.map(({ id, title, count, html }) => `<section id="${id}" data-section="${id}" aria-labelledby="heading-${id}">
         <header class="section-head"><h2 id="heading-${id}">${title}</h2><span>${countLabel(count)}</span></header>
         <div class="section-body">${html()}</div>
@@ -134,7 +139,7 @@ function inheritedHtml(group, index, byKey) {
     : 'Shared dependencies';
   return `<section class="inherited-group" data-group="${index}" aria-labelledby="group-${index}">
     <header class="group-head"><h3 id="group-${index}">${causes}</h3><span>${countLabel(group.frames.length)}${omitted ? ` · ${omitted} omitted` : ''}</span></header>
-    <div class="group-body">${cardHtml(representative, 'Representative')}</div>
+    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative')}</div>` : ''}
   </section>`;
 }
 

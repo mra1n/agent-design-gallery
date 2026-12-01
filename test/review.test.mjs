@@ -167,6 +167,21 @@ export default () => [
   assert.doesNotMatch(noDiffHtml, /<template id="difference-/i);
   assert.doesNotMatch(noDiffHtml, /data-side="difference"/i);
   assert.ok(noDiffReport.bytes < report.bytes, 'omitting difference PNGs reduces HTML size');
+  assert.equal(noDiffReport.unpreviewed, 0);
+
+  // Contract: a frame limit keeps every changed frame listed while previewing the prioritized subset.
+  const capped = path.join(root, 'standalone', 'review-capped.html');
+  stdout = '';
+  const cappedCode = await main(['review', `--base=${baseSha}`, '--theme=dark', '--no-difference', '--max-frames=1', `--out=${capped}`, '--json'], project,
+    { stdout: chunk => { stdout += chunk; }, stderr: () => {}, exit: () => {} });
+  assert.equal(cappedCode, 0, stdout);
+  const { data: cappedReport } = JSON.parse(stdout);
+  assert.deepEqual(cappedReport.counts, report.counts);
+  assert.equal(cappedReport.unpreviewed, 1);
+  const cappedHtml = await readFile(capped, 'utf8');
+  assert.match(cappedHtml, /Showing 1 of 2 frame previews/);
+  assert.equal((cappedHtml.match(/data-card=/g) ?? []).length, 1);
+  assert.match(cappedHtml, /Not previewed[\s\S]*Themed/);
 
   stdout = '';
   const pngCode = await main(['review', `--base=${baseSha}`, '--theme=dark', '--format=png', '--json'], project,
