@@ -219,7 +219,7 @@ export async function startServer({
     if(closing || resettingOverlays)throw Object.assign(Error('Overlay build superseded; retry after refresh.'),{name:'AbortError'});
     const key=base.sha+'\0'+base.rev;
     if(!overlayStores.has(key)) {
-      const pending=createBuildStore({config:{...activeProject,design:root,sources,sourceFiles:[...codePaths].sort(),overlay:base},
+      const pending=createBuildStore({stateDirectory,config:{...activeProject,design:root,sources,sourceFiles:[...codePaths].sort(),overlay:base},
         cacheDirectory:path.join(stateDirectory,'cache',digest(root),'overlay',base.sha,digest(base.rev))}).then(async store=>{
           for(const built of await store.metadata())overlayHashes.add(built.hash);
           return store;
@@ -339,7 +339,7 @@ export async function startServer({
       nextGroups = await readGroups(next, nextSources);
 
     const cacheBase=path.join(cacheRoot,digest(next));
-    const nextStore=await createBuildStore({config:{...project,design:next,sources:nextSources,sourceFiles:[...nextCode].sort()},cacheDirectory:path.join(cacheBase,'build')});
+    const nextStore=await createBuildStore({stateDirectory,config:{...project,design:next,sources:nextSources,sourceFiles:[...nextCode].sort()},cacheDirectory:path.join(cacheBase,'build')});
     const nextViewerCache=await createViewerCache(path.join(cacheBase,'viewer'));
     await buildStore?.close();await closeOverlays();await viewerCache?.close();
     buildStore=nextStore;viewerCache=nextViewerCache;knownBuilds.clear();dirtyBuilds.clear();failedSources.clear();frameCounts.clear();
@@ -431,7 +431,7 @@ export async function startServer({
       const kitChanged=JSON.stringify(activeProject.kit??null)!==JSON.stringify(project.kit??null);
       const configChanged=JSON.stringify(sources)!==JSON.stringify(nextSources)||activeProject.arch!==project.arch||kitChanged;
       const structural=configChanged || [...new Set([...codePaths,...nextCode])].some(name=>codePaths.has(name)!==nextCode.has(name));
-      if(structural){await closeOverlays();await buildStore.close();buildStore=await createBuildStore({config:{...project,design:base,sources:nextSources,sourceFiles:[...nextCode].sort()},cacheDirectory:path.join(stateDirectory,'cache',digest(base),'build')});}
+      if(structural){await closeOverlays();await buildStore.close();buildStore=await createBuildStore({stateDirectory,config:{...project,design:base,sources:nextSources,sourceFiles:[...nextCode].sort()},cacheDirectory:path.join(stateDirectory,'cache',digest(base),'build')});}
       const observedPaths=[...new Set([...observed,...stamps])];
       const affected=new Set(await invalidateBuilds(structural?[...knownBuilds.keys(),...observedPaths]:observedPaths));
       for(const name of failedSources)affected.add(name);

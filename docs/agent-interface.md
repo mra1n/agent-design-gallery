@@ -587,7 +587,7 @@ adg review --base=<rev> [--format=html|png|embed] [--target=codex|antigravity] [
 
 `review` writes one artifact from the current working tree and exits 0 for a complete review, including an empty review. The default format is `html` at `<configured output>/review.html`. Pass `--no-difference` with `--format=html` to omit pixel-difference PNGs and keep only live Before/After code previews. HTML previews at most 16 prioritized frames and lists the others by name; `--max-frames=<n>` (HTML only, a whole number) changes the limit and `0` previews every frame. Select `embed` for the shared compact review with stacked cards, icon controls, a Before/After slider, split view and an enlarged inspector. For embed, the effective target is the explicit `--target`, then `ADG_EMBED_TARGET`, then `antigravity`. Codex writes an HTML fragment to `<configured output>/review-codex-embed.html`; Antigravity writes a complete document to `<configured output>/review-embed.html`. An explicit `--target` requires `--format=embed`, and `--no-difference` requires `--format=html`. Select `png` to write a 2× summary at `<configured output>/review.png`. Explicit relative paths resolve from the project root, and the extension must match the format (`.html` for `html` and `embed`, `.png` for `png`). HTML and embed frame links point to the registered hub or an explicit viewer URL. Access information from that URL is excluded from the artifact.
 
-Embed results add `target` with the effective target. The `data` object contains `path`, optional `localUrl` (direct-local hub HTTP URL `/p/<slug>/review.html`, `/p/<slug>/review-embed.html`, or `/p/<slug>/review/<name>.html` when the resident hub is running and the HTML output is inside `<configured output>`), `format`, resolved `theme`, `base: { rev, sha }`, `current: { kind, head }`, `counts: { added, removed, moved, changed, direct, inherited }`, `groups`, `mode` (`hybrid` or `exact`), `structureMatches`, `pixelComparisons`, `complete`, `failures`, `bytes` and `generationMs`. HTML results add `unpreviewed`, the number of frames listed without a preview because of the frame limit. `counts` and `groups` describe the comparison independently of the number of frames pictured in the PNG. `groups` uses the diff grouping schema. The hybrid pass may skip frames with equal supported observations; `--exact` skips only the impact-proven frames. Review artifacts compare static frames. Use `adg impact --base=<rev> --transitions --json` for affected transitions. On source build failure, exit 2 includes the path to the partial artifact and `failures: [{ source, side, code, message }]`. See [review handoff](design-toolkit.md#review-handoff).
+Embed results add `target` with the effective target. The `data` object contains `path`, optional `localUrl` (direct-local hub HTTP URL `/p/<slug>/review.html`, `/p/<slug>/review-embed.html`, or `/p/<slug>/review/<name>.html` when the resident hub is running and the HTML output is inside `<configured output>`), `format`, resolved `theme`, `base: { rev, sha }`, `current: { kind, head }`, `counts: { added, removed, moved, changed, direct, inherited }`, `groups`, `mode` (`hybrid` or `exact`), `structureMatches`, `pixelComparisons`, `complete`, `failures`, `bytes`, end-to-end `generationMs` and `timings` with the impact phases and consumer `workMs`. HTML results add `unpreviewed`, the number of frames listed without a preview because of the frame limit. `counts` and `groups` describe the comparison independently of the number of frames pictured in the PNG. `groups` uses the diff grouping schema. The hybrid pass may skip frames with equal supported observations; `--exact` skips only the impact-proven frames. Review artifacts compare static frames. Use `adg impact --base=<rev> --transitions --json` for affected transitions. On source build failure, exit 2 includes the path to the partial artifact and `failures: [{ source, side, code, message }]`. See [review handoff](design-toolkit.md#review-handoff).
 
 ### Owner
 
@@ -933,7 +933,7 @@ type ImpactData = {
     tokenScan:{reachableRows:number,fullSheetRows:number,
       fallbackReasons:('tokens_parse_failed'|'unbalanced_var')[]}},
   timings:{prepareMs:number,indexMs:number,materializeMs:number,proofMs:number,
-    queryMs:number,totalMs:number}
+    queryMs:number,generationMs:number,totalMs:number}
 };
 ```
 
@@ -1121,7 +1121,7 @@ excluded from output discovery, while observed build/config dependency bytes sti
 type CheckData = {
   project: string;
   impact: ImpactSelection | null;
-  timings?: ImpactCommandTimings;
+  timings?: ImpactCommandTimings | { prepareMs: number; indexMs: number; materializeMs: number; proofMs: number; workMs: number; generationMs: number; totalMs: number };
   readOnly: boolean;
   complete: boolean;
   sources: ProjectPath[];

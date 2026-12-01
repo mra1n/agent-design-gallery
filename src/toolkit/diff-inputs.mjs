@@ -1,7 +1,9 @@
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises';
-import { resolveBase, materializeBase, revisionValue, revisionError, revisionChanges } from './arch-git.mjs';
+import { mkdir, realpath, rm, symlink } from 'node:fs/promises';
+import { resolveBase, materializeBase, openCachedBase, revisionValue, revisionError, revisionChanges } from './arch-git.mjs';
+import { environmentFiles, optionalBuildBytes } from './build-inputs.mjs';
+import { defaultStateDirectory } from '../state-directory.mjs';
 import { configInputFiles } from './input-generation.mjs';
 import { loadConfig, legacyConfigFile } from './config.mjs';
 import { selectSources, relative } from './project.mjs';
@@ -9,32 +11,34 @@ import { buildSource } from './build.mjs';
 import { cleanup } from './results.mjs';
 import { CliError, asCliError, withHumanOutputMapping } from '../cli-output.mjs';
 
-const environmentFiles = ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const slash = value => value.split(path.sep).join('/');
 const outside = (value, paths = path) => value === '..' || value.startsWith(`..${paths.sep}`) || paths.isAbsolute(value);
 const frameKey = ({ source, frame }) => JSON.stringify([source, frame]);
 
-async function optionalBytes(file) {
-  try { return await readFile(file); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+async function environmentLinks(base, root) {
+  const links = [];
+  for (let directory = root; ; directory = path.dirname(directory)) {
+    const modules = path.join(directory, 'node_modules');
+    if (existsSync(modules)) links.push([path.relative(base.root, directory), await realpath(modules)]);
+    if (directory === base.root) return links;
+  }
 }
 
-async function reuseEnvironment(base, tree, root) {
+async function reuseEnvironment(base, tree, root, links, cached) {
+  if (!cached) for (const [prefix, modules] of links) {
+    const directory = path.join(tree.directory, prefix);
+    await mkdir(directory, { recursive: true });
+    const link = path.join(directory, 'node_modules');
+    await rm(link, { recursive: true, force: true });
+    await symlink(modules, link, 'junction');
+  }
   const changedFiles = [];
   for (let directory = root; ; directory = path.dirname(directory)) {
     const repositoryPath = path.relative(base.root, directory);
     const destination = path.join(tree.directory, repositoryPath);
-    const modules = path.join(directory, 'node_modules');
-    if (existsSync(modules)) {
-      await mkdir(destination, { recursive: true });
-      const link = path.join(destination, 'node_modules');
-      await rm(link, { recursive: true, force: true });
-      await symlink(await realpath(modules), link, 'junction');
-    }
     for (const name of environmentFiles) {
-      const [before, after] = await Promise.all([
-        optionalBytes(path.join(destination, name)), optionalBytes(path.join(directory, name)),
-      ]);
+      const before = optionalBuildBytes(path.join(destination, name));
+      const after = optionalBuildBytes(path.join(directory, name));
       if (before === null && after === null) continue;
       if (!before || !after || !before.equals(after)) changedFiles.push(slash(path.join(repositoryPath, name)));
     }
@@ -142,17 +146,29 @@ function groupFrames(rows, field) {
   return groups;
 }
 
-export async function openDiffRevision(base, root, temporaryDirectory) {
-  const tree = await materializeBase(base, temporaryDirectory);
+export async function openDiffRevision(base, root, temporaryDirectory, stateDirectory = defaultStateDirectory) {
+  const links = await environmentLinks(base, root);
+  const prefix = path.relative(base.root, root);
+  const cacheFailure = error => ['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'ENOTDIR', 'EEXIST', 'CACHE_ENVIRONMENT_CONFLICT', 'CACHE_EVICTED'].includes(error.code);
+  let tree = temporaryDirectory ? null : await openCachedBase(base, stateDirectory, links, prefix).catch(error => {
+    if (!cacheFailure(error)) throw revisionError(error, stateDirectory, base);
+    return null;
+  });
+  if (tree && legacyConfigFile(path.join(tree.directory, prefix))) {
+    await tree.close();
+    tree = null;
+  }
+  const cached = !!tree;
+  tree ??= await materializeBase(base, temporaryDirectory);
   const warnings = [];
   try {
-    const configDependencies = await reuseEnvironment(base, tree, root);
+    const configDependencies = await reuseEnvironment(base, tree, root, links, cached);
     if (configDependencies.changedFiles.length) warnings.push({
       code: 'DIFF_BASE_ENVIRONMENT_REUSED',
       message: `Base config uses current node_modules; environment files differ: ${configDependencies.changedFiles.join(', ')}.`, next: [],
     });
     const beforeRoot = path.join(tree.directory, path.relative(base.root, root));
-    await mkdir(beforeRoot,{recursive:true});
+    if (!cached) await mkdir(beforeRoot, { recursive: true });
     const baseMigration = { applied: false, changes: [] };
     const translate = value => revisionValue(value, tree.directory, base.root);
     let beforeConfig;
@@ -171,7 +187,7 @@ export async function openDiffRevision(base, root, temporaryDirectory) {
         return loadConfig(beforeRoot, { discover: false });
       }, translate);
     } catch (error) { throw historicalFailure(error); }
-    return { config: beforeConfig, sources: inventory(beforeConfig, tree.directory), revision: base,
+    return { config: beforeConfig, sources: inventory(beforeConfig, tree.directory), revision: base, environmentRoot: tree.directory,
       warnings, translate, environment: { configDependencies, baseMigration }, close: tree.close };
   } catch (cause) {
     const failure = revisionError(cause, tree.directory, base);
@@ -183,7 +199,7 @@ export async function openDiffRevision(base, root, temporaryDirectory) {
 /** Prepare both endpoints before selecting sources, hints or parent support frames. */
 export async function prepareDiffInputs(config, args = [], options = {}) {
   const root = await realpath(config.root);
-  const open = options.openRevision ?? (async rev => openDiffRevision(await resolveBase(config, rev), root));
+  const open = options.openRevision ?? (async rev => openDiffRevision(await resolveBase(config, rev), root, options.temporaryDirectory, options['state-dir']));
   const before = await open(options.base);
   const { revision: base, translate, environment: { configDependencies, baseMigration } } = before;
   const warnings = [...before.warnings];
@@ -196,7 +212,7 @@ export async function prepareDiffInputs(config, args = [], options = {}) {
     for (const key of ['design', 'arch', 'archDirectory', 'output']) {
       if (config[key]) currentConfig[key] = path.resolve(root, path.relative(config.root, config[key]));
     }
-    const after = target ?? { config: currentConfig, sources: inventory(currentConfig, base.root) };
+    const after = target ?? { config: currentConfig, environmentRoot: base.root, sources: inventory(currentConfig, base.root) };
     const union = new Set([...before.sources.keys(), ...after.sources.keys()]);
     const sources = await selectedSources(currentConfig, before.config, root, union, args);
     const inputs = await revisionChanges(base, target?.revision);
@@ -210,7 +226,7 @@ export async function prepareDiffInputs(config, args = [], options = {}) {
       slash(path.relative(root, path.join(base.root, name))))])].filter(name => changed.has(name));
     let closed = false;
     return {
-      base, before, after, sources, renames, changes, globalChanges, warnings, translateDiagnostic: value => translate(target ? target.translate(value) : value), environment: { configDependencies, baseMigration },
+      base, before, after, sources, renames, changes, repositoryChanges: inputs, globalChanges, warnings, translateDiagnostic: value => translate(target ? target.translate(value) : value), environment: { configDependencies, baseMigration },
       async buildFrames({ browser, materialized, failures: previousFailures = [], sources: requestedSources = sources, frame: requestedFrame = options.frame, deferParts = false } = {}) {
         if (closed) throw new CliError('SOURCE_BUILD_FAILED', 'Diff inputs are closed; prepare a new comparison.');
         const built = materialized ? materialized.map(values => new Map(values)) : [new Map(), new Map()], snapshots = [new Map(), new Map()];

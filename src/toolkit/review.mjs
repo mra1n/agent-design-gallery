@@ -178,7 +178,7 @@ export async function review(config, values, { log = console.log, stateDirectory
     localUrl = hubReviewURL(location, destination, config.output);
   }
   const omitDifference = Boolean(values['no-difference']);
-  const options = { base: values.base, theme, impacted: true, json: true };
+  const options = { base: values.base, theme, impacted: true, json: true, 'state-dir': stateDirectory };
   let model, built, skipped, baseConfig;
   const { data, warnings } = await withImpacted(config, [], options, 'diff', async session => {
     skipped = values.exact ? new Set() : await observeUnchanged(session, theme);
@@ -236,7 +236,7 @@ export async function review(config, values, { log = console.log, stateDirectory
   }
   const result = { path: destination, ...(localUrl ? { localUrl } : {}), format, ...(target ? { target } : {}), base: model.base, current: model.current, theme, counts: model.counts, groups: data.review.groups,
     mode: values.exact ? 'exact' : 'hybrid', structureMatches: skipped.size, pixelComparisons: data.summary.comparisons,
-    complete: model.complete, failures: model.failures, bytes, ...(unpreviewed !== null ? { unpreviewed } : {}), generationMs: performance.now() - started };
+    complete: model.complete, failures: model.failures, bytes, timings: { ...data.impact?.timings, workMs: data.timings?.workMs }, ...(unpreviewed !== null ? { unpreviewed } : {}), generationMs: performance.now() - started };
   if (model.captureExemptions?.length) {
     result.captureExemptions = model.captureExemptions;
     result.counts.captureExemptions = model.captureExemptions.length;

@@ -15,9 +15,14 @@ import {
 } from './config.mjs';
 import { renderReactFrames } from './react-runtime.mjs';
 import { loadVendor, VENDOR_GENERATION_TOKEN, VENDOR_GLOBAL } from './vendor.mjs';
+import { buildDigest, buildEnvironmentRoot, buildEnvironmentFiles, optionalBuildBytes, installedBuildInputs } from '../build-inputs.mjs';
+import { version as esbuildVersion } from 'esbuild';
 import { observationDynamicCode } from '../observation-dynamic.mjs';
 
 const reactRuntimeFile = fileURLToPath(new URL('./react-runtime.mjs', import.meta.url));
+const vendorFingerprint = buildDigest(Buffer.concat([
+  './react.mjs', './react-runtime.mjs', './vendor.mjs', './html-markers.mjs', '../dynamic-reads.mjs', '../build-inputs.mjs',
+].map(file => readFileSync(new URL(file, import.meta.url)))));
 const REACT_PACKAGE_SPECIFIERS = new Set([
   'react',
   'react/jsx-runtime',
@@ -83,7 +88,14 @@ function kitModule(name, urls) {
   const helper = JSON.stringify(urls.runtimeHelper);
   const reactUrl = JSON.stringify(urls.react);
   const jsxUrl = JSON.stringify(urls['react/jsx-runtime']);
-  const jsxDevUrl = JSON.stringify(urls['react/jsx-dev-runtime']);
+  if (name === 'adg:plain-jsx/jsx-dev-runtime') {
+    return {
+      loader: 'js',
+      contents: `import { jsx, jsxs, Fragment } from ${jsxUrl};
+export { Fragment };
+export const jsxDEV = (type, props, key, isStatic) => (isStatic ? jsxs : jsx)(type, props, key);`,
+    };
+  }
   if (name === 'adg:react-adg') {
     return {
       loader: 'js',
@@ -103,9 +115,8 @@ export const artwork = __mod.artwork;
       loader: 'js',
       contents: `import * as __R from ${reactUrl};
 import * as __J from ${jsxUrl};
-import * as __JD from ${jsxDevUrl};
 import { createDesignJsxRuntime } from ${helper};
-const __rt = createDesignJsxRuntime(__R, __J, __JD);
+const __rt = createDesignJsxRuntime(__R, __J);
 export const Fragment = __rt.Fragment;
 export const jsx = __rt.jsx;
 export const jsxs = __rt.jsxs;
@@ -117,9 +128,8 @@ export const jsxDEV = __rt.jsxDEV;
     return {
       loader: 'js',
       contents: `import * as __J from ${jsxUrl};
-import * as __JD from ${jsxDevUrl};
 import { createKitJsxRuntime } from ${helper};
-const __rt = createKitJsxRuntime(__J, __JD);
+const __rt = createKitJsxRuntime(__J);
 export const Fragment = __rt.Fragment;
 export const jsx = __rt.jsx;
 export const jsxs = __rt.jsxs;
@@ -168,12 +178,31 @@ function projectPackageSpecifiers(config, physicalRoot, base) {
   return [...found];
 }
 
+const environmentByConfig = new WeakMap();
+export function vendorEnvironment(config, root, design, boundary = buildEnvironmentRoot(root)) {
+  const prior = environmentByConfig.get(config);
+  if (prior && prior.root === root && prior.design === design) return prior.value;
+  const manifests = buildEnvironmentFiles(root, boundary).map(file => {
+    const bytes = optionalBuildBytes(file);
+    return [path.relative(root, file), bytes && buildDigest(bytes)];
+  });
+  const packages = [...REACT_PACKAGE_SPECIFIERS, ...config.kit.packages];
+  const value = JSON.stringify([manifests, installedBuildInputs(root, packages), config.kit]);
+  environmentByConfig.set(config, { root, design, value });
+  return value;
+}
+
 export const reactAdapter = {
   engine: 'react',
   runtimePackages: [...REACT_PACKAGE_SPECIFIERS],
 
+  vendorEnvironment,
+
   esbuildOptions() {
-    return { jsx: 'automatic', jsxImportSource: 'react', jsxDev: true };
+    // Keep JSX source locations for diagnostics and Frame declarations. ADG's
+    // jsxDEV wrapper creates production elements using jsx/jsxs.
+    return { jsx: 'automatic', jsxImportSource: 'react', jsxDev: true,
+      define: { 'process.env.NODE_ENV': '"production"' } };
   },
 
   runtimeDts() {
@@ -203,6 +232,23 @@ export function Icon(props: IconProps): any;
     externalPackages = true,
   }) {
     const urls = resolveReactUrls(physicalRoot);
+    // React's CommonJS entrypoints select their implementation synchronously.
+    // Prime the same modules that ESM imports and external require calls use.
+    const requireReact = createRequire(urls.react);
+    const nodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      for (const [specifier, url] of Object.entries(urls)) {
+        if (!url || specifier === 'runtimeHelper') continue;
+        try { requireReact(fileURLToPath(url)); }
+        catch (error) {
+          if (!['ERR_REQUIRE_ESM', 'ERR_REQUIRE_ASYNC_MODULE'].includes(error.code)) throw error;
+        }
+      }
+    } finally {
+      if (nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = nodeEnv;
+    }
     const packageJson = path.join(physicalRoot, 'package.json');
     if (files ? files.has(packageJson) : existsSync(packageJson)) {
       dependencies.add(packageJson);
@@ -236,6 +282,7 @@ export function Icon(props: IconProps): any;
         if (args.path === 'react') return { path: 'adg:kit-react', namespace: 'adg-kit' };
         return { path: url, external: true };
       }
+      if (args.path === 'react/jsx-dev-runtime') return { path: 'adg:plain-jsx/jsx-dev-runtime', namespace: 'adg-kit' };
       return { path: url, external: true };
     };
     const loadKitModule = args => kitModule(args.path, urls);
@@ -279,11 +326,13 @@ export function Icon(props: IconProps): any;
       },
     };
     const link = async executable => {
-      if (!vendorSpecifiers.size) return { executable, dynamic: false };
-      const { generation, dynamic } = await loadVendor(`${physicalRoot}\0${urls.react}`, [...vendorSpecifiers],
-        { plugin: vendorPlugin, resolveDir: physicalRoot, dynamic: observationDynamicCode,
+      if (!vendorSpecifiers.size) return { executable, dynamic: false, initialized: false };
+      const environment = config.vendorEnvironment ?? vendorEnvironment(config, physicalRoot, base);
+      const key = JSON.stringify([vendorFingerprint, reactRuntimeFile, esbuildVersion, 'production', environment]);
+      const { generation, dynamic, initialized } = await loadVendor(key, [...vendorSpecifiers],
+        { plugin: vendorPlugin, resolveDir: physicalRoot, dynamic: observationDynamicCode, stateDirectory: config.vendorStateDirectory,
           seed: () => projectPackageSpecifiers(config, physicalRoot, base) });
-      return { executable: executable.replaceAll(VENDOR_GENERATION_TOKEN, generation), dynamic };
+      return { executable: executable.replaceAll(VENDOR_GENERATION_TOKEN, generation), dynamic, initialized };
     };
 
     const plugin = {
@@ -316,7 +365,7 @@ export function Icon(props: IconProps): any;
 
           if (args.kind !== 'entry-point' && !cleanSpecifier.startsWith('.') && !aliasTarget) {
             if (matchesAllowedPackage(args.path, config.kit.packages)) {
-              return externalPackages && !urlImport ? vendorPackage(api, args) : undefined;
+              return externalPackages && !urlImport && args.kind !== 'require-call' ? vendorPackage(api, args) : undefined;
             }
             return {
               errors: [{

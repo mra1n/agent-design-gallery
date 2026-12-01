@@ -121,7 +121,7 @@ export default {
 - `css`: optional project-root-relative stylesheets compiled alongside `design/tokens.css`.
 - `tokens`: `'tailwind-kit'` (default when `kit` is enabled) preserves Tailwind v4 default structural scales (`--color-black`, `--color-white`, radii, spacing, shadows) while overlaying `design/tokens.css`; `'strict'` strips Tailwind defaults as in non-kit projects.
 
-In `react` mode, `adg` compiles sources with automatic React JSX and renders each `<Frame>` to script-free static HTML using `react-dom/server` (`renderToStaticMarkup`), refreshing `.adg/runtime.d.ts` without global intrinsic tag overrides. Elements authored inside `kit.ui` or `node_modules` receive `data-adg-kit`, exempting internal UI-primitive CSS transitions, headless inline styles, fractional lengths and translucent black/white optical drop shadows while keeping full `check` enforcement (tokens, layout geometry, overflow, overlap and strict motion) active for product views and design surfaces. `kit.ui` directories are excluded from `MOTION_UNMAPPED` inventory noise unless explicitly mapped.
+In `react` mode, `adg` compiles sources with automatic React JSX and renders each `<Frame>` to script-free static HTML using production `react-dom/server` (`renderToStaticMarkup`), recording authored JSX locations for frame declarations and diagnostics, and refreshing `.adg/runtime.d.ts` without global intrinsic tag overrides. Elements authored inside `kit.ui` or `node_modules` receive `data-adg-kit`, exempting internal UI-primitive CSS transitions, headless inline styles, fractional lengths and translucent black/white optical drop shadows while keeping full `check` enforcement (tokens, layout geometry, overflow, overlap and strict motion) active for product views and design surfaces. `kit.ui` directories are excluded from `MOTION_UNMAPPED` inventory noise unless explicitly mapped.
 
 When authoring in `kit` mode:
 - Map every color token from `design/tokens.css` inside `@theme inline` in `kit.css` (`--color-<slug>: var(--<slug>);`); Tailwind v4's `tailwind-kit` build fails `KIT_THEME_UNMAPPED` in `adg check` if any `@import "tailwindcss"` / `@theme` entry misses a color mapping that production bundlers (such as Vite) rely on.
@@ -804,7 +804,7 @@ Git selection includes staged, unstaged and untracked files. It uses exact revis
 merge base. The old/new inventory union retains deleted frames and rename candidates. Direct frames
 belong to the changed source; transitive frames consume it. Token candidates follow theme-local
 aliases, fallbacks and absent declarations; architecture depends on the full token sheet. Hypothetical
-token queries assume unchanged Tailwind classification. Git mode also compares freshly compiled utilities.
+token queries assume unchanged Tailwind classification. Git mode also compares the compiled utilities from validated endpoint builds.
 
 Only Git selection can drive `--impacted`. `render`, `check` and `compare` require `--base`; `diff` already requires it.
 These commands use the current working tree, accept no `--head` or hypothetical selectors, and apply
@@ -816,8 +816,9 @@ adg check surfaces/catalog --frame=empty --theme=light --impacted --base=HEAD --
 adg compare surfaces/catalog --impacted --base=HEAD --json
 ```
 
-Every TSX entry executes freshly on both sides once per operation. Skipping requires exact equality
-of eligible rendering inputs, never just absent occurrences or an unchanged source hash. Added,
+Git impact materializes both endpoint inventories and reuses deterministic build output after checking
+its full input closure. Sources that read the clock or randomness during evaluation or rendering
+execute at each endpoint. Skips require exact equality of eligible rendering inputs and capture policy. Added,
 removed, renamed and required parent/support rows cannot be skipped. Scripts or external resource
 references require rendering. The [proof architecture](architecture.md#impact-proofs-and-selection)
 defines token projection, eligibility, generation validation and the same-operation limits.

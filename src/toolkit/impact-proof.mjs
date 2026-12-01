@@ -65,3 +65,9 @@ export function equalEntryProof(before, after, explain) {
     tokenMode: before.tokenMode === 'full_sheet' || after.tokenMode === 'full_sheet' ? 'full_sheet' : 'reachable_declarations',
     ...(explain ? { projection: indexDigest(before.canonical()) } : {}) };
 }
+
+/** Both validated endpoints refer to the same deterministic content entry. */
+export function sharedEntryProof(built, frame, theme, policy, reach, explain) {
+  return { kind: 'materialized_inputs_equal', version: 1, tokenMode: reach.mode,
+    ...(explain ? { projection: indexDigest(materializedProjection(built, frame, theme, policy, reach).bytes) } : {}) };
+}

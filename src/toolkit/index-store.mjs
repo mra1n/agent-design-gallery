@@ -1,12 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename, unlink, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, unlink, readdir, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
+import { gzip, gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
+
+const compressBytes = promisify(gzip), decompressBytes = promisify(gunzip);
 
 export const indexDigest = value => createHash('sha256').update(value).digest('hex');
 const absent = error => error.code === 'ENOENT';
 
 /** Disposable immutable shards. Each rename advertises one completed projection. */
-export async function createIndexStore({ directory, persist = true, memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024 }) {
+export async function createIndexStore({ directory, persist = true, memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024, compress = false, persistAccess = false }) {
+  const extension = compress ? '.json.gz' : '.json';
+  const blobName = key => indexDigest(key) + extension;
   const memory = new Map(), access = new Map(), disk = new Map();
   let memoryBytes = 0, diskBytes = 0, queue = Promise.resolve(), closed = false, dirty = false;
   const counters = { memoryHits: 0, diskHits: 0, writes: 0, directoryScans: 0, manifestWrites: 0 };
@@ -24,7 +30,7 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
   };
   async function inventory() {
     counters.directoryScans++; disk.clear(); diskBytes = 0;
-    for (const name of await readdir(directory)) if (/^[a-f0-9]{64}\.json$/.test(name)) {
+    for (const name of await readdir(directory)) if (name.length === 64 + extension.length && name.endsWith(extension) && /^[a-f0-9]{64}$/.test(name.slice(0, 64))) {
       try { const info = await stat(path.join(directory, name)); disk.set(name, { bytes: info.size, accessed: access.get(name) ?? info.mtimeMs }); diskBytes += info.size; }
       catch (error) { if (!absent(error)) throw error; }
     }
@@ -49,7 +55,7 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
   return {
     async get(key) {
       if (closed) throw Error('Project index store is closed.');
-      const name = indexDigest(key) + '.json';
+      const name = blobName(key);
       let bytes = memory.get(key);
       if (bytes) { counters.memoryHits++; remember(key, bytes); }
       else if (persist) {
@@ -60,18 +66,21 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
       if (!bytes) return null;
       touch(name);
       try {
-        const saved = JSON.parse(bytes.toString('utf8'));
+        const saved = JSON.parse((compress ? await decompressBytes(bytes) : bytes).toString('utf8'));
         if (saved.version !== 1 || saved.key !== key || !Object.hasOwn(saved, 'value')) return null;
         remember(key, bytes);
         return saved.value;
-      } catch (error) { if (error instanceof SyntaxError) return null; throw error; }
+      } catch (error) { if (error instanceof SyntaxError || error.code === 'Z_DATA_ERROR' || error.code === 'Z_BUF_ERROR') return null; throw error; }
     },
     put(key, value) {
       if (closed) throw Error('Project index store is closed.');
-      const bytes = Buffer.from(JSON.stringify({ version: 1, key, value }));
+      const raw = Buffer.from(JSON.stringify({ version: 1, key, value }));
+      const encoded = compress ? compressBytes(raw, { level: 1 }) : Promise.resolve(raw);
+      encoded.catch(() => {});
       const operation = queue.then(async () => {
+        const bytes = await encoded;
         if (persist && bytes.length <= diskLimit) {
-          const name = indexDigest(key) + '.json';
+          const name = blobName(key);
           await atomic(path.join(directory, name), bytes); touch(name);
           diskBytes += bytes.length - (disk.get(name)?.bytes ?? 0);
           disk.set(name, { bytes: bytes.length, accessed: Date.now() }); dirty = true;
@@ -87,6 +96,11 @@ export async function createIndexStore({ directory, persist = true, memoryLimit 
     async close() {
       if (closed) return; closed = true; await queue;
       try {
+        if (persist && persistAccess) await Promise.all([...access].map(async ([name, ms]) => {
+          const date = new Date(ms);
+          try { await utimes(path.join(directory, name), date, date); }
+          catch (error) { if (!absent(error)) throw error; }
+        }));
         if (persist && dirty) {
           // Reconcile other finite writers once, rather than on every shard write.
           await inventory(); await trim();

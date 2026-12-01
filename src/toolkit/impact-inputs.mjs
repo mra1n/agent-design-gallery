@@ -20,11 +20,11 @@ export async function prepareImpactInputs(config, values) {
     const outputs = [before, after].map(side => slash(path.join(projectPrefix, path.relative(side.config.root, side.config.output))));
     const artifacts = values['out-dir'] === undefined ? null : slash(path.relative(base.base.root, path.resolve(await realpath(config.root), values['out-dir'])));
     const excluded = name => name.split('/').some(part => ['.git', 'node_modules', '.adg'].includes(part)) || outputs.some(output => within(name, output)) || artifacts !== null && within(name, artifacts) && /\.(?:png|json)$/.test(name);
-    const changes = (await revisionChanges(base.base, head)).filter(change => [change.before, change.after].some(name => name !== null && !excluded(name)));
+    const changes = base.repositoryChanges.filter(change => [change.before, change.after].some(name => name !== null && !excluded(name)));
     return {
       session: base,
-      before: { config: before.config, revision: base.base },
-      after: { config: after.config, revision: head ?? null },
+      before: { config: before.config, revision: base.base, environmentRoot: before.environmentRoot },
+      after: { config: after.config, revision: head ?? null, environmentRoot: after.environmentRoot },
       query: { kind: 'git', base: { rev: base.base.rev, sha: base.base.sha }, head: head ? { rev: head.rev, sha: head.sha } : null },
       repository: base.base.root, projectPrefix, changes,
       head: head?.sha ?? await currentHead(base.base),

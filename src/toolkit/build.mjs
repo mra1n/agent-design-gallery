@@ -7,12 +7,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadTokens, refreshTypes, rejectLegacy, relative, isSourcePath, sourceDirectories, isFeatureInternal } from './project.mjs';
 import { themeCss, parseTokens } from './tokens.mjs';
 import { motionPrimitives, motionTokenCss } from './motion-primitives.mjs';
-import { componentOwner } from './runtime.mjs';
+import { componentOwner, withArtworkScope } from './runtime.mjs';
 import { decodeHTML } from 'entities';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { frameDocument } from './frame-document.mjs';
 import { getKitAdapter } from './kit/index.mjs';
 import { VendorUnavailable } from './kit/vendor.mjs';
+import { sourceDynamicDefines, observeBuildReads } from './dynamic-reads.mjs';
 import { observationDynamicCode } from './observation-dynamic.mjs';
 const require = createRequire(import.meta.url);
 const runtime = fileURLToPath(new URL('./runtime.mjs', import.meta.url));
@@ -89,7 +90,7 @@ export function validateFrame(frame) {
   }
 }
 export async function buildSource(config, file, options = {}) {
-  try { return await buildDesignSource(config, file, options); }
+  try { return await withArtworkScope(() => buildDesignSource(config, file, options)); }
   catch (error) {
     if (error instanceof CliError) throw error;
     const code = classifyError(error).error.code;
@@ -172,16 +173,32 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
     });
   } }];
   }
-  const result = await build({ entryPoints: [file], bundle: true, write: false, format: 'esm', platform: 'node', ...esbuildJsxOptions, metafile: true, logLevel: 'silent', plugins: buildPlugins }).catch(error => {
+  const options = { entryPoints: [file], bundle: true, write: false, platform: 'node', ...esbuildJsxOptions, metafile: true, logLevel: 'silent', plugins: buildPlugins, define: { ...sourceDynamicDefines, ...esbuildJsxOptions.define } };
+  let esm = !process.features.require_module;
+  const bundle = esm ? build({ ...options, format: 'esm' }) : build({ ...options, format: 'cjs' }).then(result => {
+    // CommonJS cannot represent import.meta. Keep the original ESM semantics
+    // when a source explicitly relies on it.
+    if (result.warnings.some(warning => warning.id === 'empty-import-meta') ||
+        result.metafile.inputs[path.relative(process.cwd(), file)]?.format === 'cjs') {
+      esm = true;
+      return build({ ...options, format: 'esm' });
+    }
+    return result;
+  }, error => {
+    if (!error.errors?.some(item => item.text.includes('Top-level await'))) throw error;
+    esm = true;
+    return build({ ...options, format: 'esm' });
+  });
+  const result = await bundle.catch(error => {
     const typed = error.errors?.find(item => item.detail instanceof CliError)?.detail;
     if (!typed) throw error;
     // Retain esbuild's human diagnostics and details while carrying the owning boundary's code.
     throw Object.assign(new CliError(typed.code, error.message, { cause: error, context: typed.context }), { errors: error.errors });
   });
-  let executable=result.outputFiles[0].text, vendorDynamic=false;
+  let executable = result.outputFiles[0].text, vendorDynamic = false, vendorInitialized = false;
   kitContext?.collectCss?.(result.metafile);
   if (kitContext?.link) {
-    try { ({ executable, dynamic: vendorDynamic } = await kitContext.link(executable)); }
+    try { ({ executable, dynamic: vendorDynamic, initialized: vendorInitialized } = await kitContext.link(executable)); }
     catch (error) {
       // Packages esbuild cannot split into the shared vendor build are bundled into this source instead.
       if (error instanceof VendorUnavailable) return buildDesignSource(config, file, { write, allowLegacy, snapshot, browser, files, framesOnly, bundlePackages: true });
@@ -189,8 +206,24 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
     }
   }
   // Conservative cache eligibility hint from this entry's bundled helpers and the packages it reads.
-  const observationDynamic=vendorDynamic || observationDynamicCode(executable);
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(executable).toString('base64')}#${++evaluation}`);
+  const sourceDynamic = observationDynamicCode(executable);
+  const observationDynamic = vendorDynamic || sourceDynamic;
+  // Indirect evaluation and runtime imports can escape the substituted globals.
+  const opaqueExecution = /\b(?:eval|Function|import)\s*\(/.test(executable.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, '""'));
+  const evaluate = () => {
+    if (esm) return import(`data:text/javascript;base64,${Buffer.from(executable).toString('base64')}#${++evaluation}`);
+    const module = { exports: {} };
+    const localRequire = createRequire(file);
+    const external = new Set(Object.values(result.metafile.outputs).flatMap(output => output.imports
+      .filter(item => item.external && item.kind === 'require-call').map(item => item.path)));
+    const load = name => {
+      if (!external.has(name)) throw Error(`Cannot require ${name} from a design bundle`);
+      return name.startsWith('file:') ? require(fileURLToPath(name)) : localRequire(name);
+    };
+    new Function('module', 'exports', 'require', '"use strict";\n' + executable)(module, module.exports, load);
+    return module.exports;
+  };
+  const { value: mod, dynamic: moduleDynamic } = await observeBuildReads(evaluate);
   const sourceName = path.relative(base, file).split(path.sep).join('/');
   const parts = Object.keys(mod).filter(name => {
     const owner = typeof mod[name] === 'function' && componentOwner(mod[name]);
@@ -200,17 +233,17 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
   if (internal) {
     const original = await read(file, 'utf8');
     if (/export\s+default[\s\S]*<Frame\b/.test(original)) throw Error(`${relative(config,file)}: feature-internal source must not export Frame defaults; move frames to index.tsx`);
-    return { frames: [], parts, dependencies: [...dependencies], imports: [...imports].sort(), css: '', tokenCss: '', cssWithoutTokens: '', cssBeforeTokens: '', cssAfterTokens: '' };
+    return { observationDynamic, esm, impactDynamic: moduleDynamic || vendorInitialized || opaqueExecution || esm, frames: [], parts, dependencies: [...dependencies], imports: [...imports].sort(), css: '', tokenCss: '', cssWithoutTokens: '', cssBeforeTokens: '', cssAfterTokens: '' };
   }
   if (typeof mod.default !== 'function') throw Error(`${relative(config,file)}: export a default function returning Frames`);
-  const frames = adapter
-    ? await adapter.renderFrames(mod, kitContext, { relativeFile: relative(config, file), framesOnly })
+  const { value: frames, dynamic: renderDynamic } = await observeBuildReads(() => adapter
+    ? adapter.renderFrames(mod, kitContext, { relativeFile: relative(config, file), framesOnly })
     : (() => {
         const value = mod.default();
         const items = (Array.isArray(value) ? value.flat(Infinity) : [value]).filter(v => v != null && v !== false);
         if (!items.length) throw Error(`${relative(config,file)}: default export must return at least one Frame`);
         return items;
-      })();
+      })());
   const names = new Set();
   for (const frame of frames) {
     try { validateFrame(frame); if (names.has(frame.name)) throw Error(`Duplicate frame name ${frame.name}`); names.add(frame.name); }
@@ -233,7 +266,7 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
     frame.document = theme => frameDocument(frame, theme, css);
     if (write) { const destination = path.join(config.output, path.relative(base,file).replace(/\.tsx$/, ''), `${encodeURIComponent(frame.name)}.html`); mkdirSync(path.dirname(destination),{recursive:true}); writeFileSync(destination,frame.document('light')); }
   }
-  return { ...(observationDynamic?{observationDynamic:true}:{}), frames, parts, dependencies: [...dependencies], imports: [...imports].sort(), css,
+  return { ...((observationDynamic || moduleDynamic || renderDynamic || vendorInitialized) ? { observationDynamic: true } : {}), esm, impactDynamic: moduleDynamic || renderDynamic || vendorInitialized || opaqueExecution || esm, frames, parts, dependencies: [...dependencies], imports: [...imports].sort(), css,
     tokenCss: tokenSource, cssWithoutTokens: `${utilities}${cssAfterTokens}`,
     cssBeforeTokens: `${utilities}\n`, cssAfterTokens };
 }

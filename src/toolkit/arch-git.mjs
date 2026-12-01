@@ -1,11 +1,13 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { realpath, mkdtemp, mkdir, open, symlink, rm } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, open, symlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { CliError, asCliError } from '../cli-output.mjs';
 import { cleanup } from './results.mjs';
+import { openCachedDirectory } from './directory-cache.mjs';
+import { buildDigest } from './build-inputs.mjs';
 const exec = promisify(execFile);
 
 export function revisionValue(value, directory, root) {
@@ -43,7 +45,37 @@ async function git(root, args) {
   }
 }
 
+// Check the Git tree's links against one another before installing any of
+// them. Lexical normalization alone misses an escape through a link followed
+// by "..", even when each individual target looks local.
+function safeBaseLink(name, target, links) {
+  if (path.parse(target).root) return false;
+  const segments = value => value.split(path.sep).join('/').split('/');
+  const pending = [...path.posix.dirname(name).split('/'), ...segments(target)], visited = [];
+  let hops = 0;
+  while (pending.length) {
+    const segment = pending.shift();
+    if (segment === '.' || segment === '') continue;
+    if (segment === '..') {
+      if (!visited.length) return false;
+      visited.pop();
+      continue;
+    }
+    visited.push(segment);
+    const link = links.get(visited.join('/'));
+    if (link === undefined) continue;
+    if (path.parse(link).root) return false;
+    if (++hops > 40) return true; // The OS rejects cyclic chains.
+    visited.pop();
+    pending.unshift(...segments(link));
+  }
+  return true;
+}
+
 async function writeBaseBlobs(base, directory, entries) {
+  const blobs = entries.filter(entry => entry.type === 'blob');
+  const directories = new Set(blobs.map(entry => path.dirname(path.join(directory, entry.name))));
+  await Promise.all([...directories].map(dir => mkdir(dir, { recursive: true })));
   const child = spawn('git', ['-C', base.root, 'cat-file', '--batch']);
   let stderr = '', spawnError;
   child.stderr.setEncoding('utf8');
@@ -61,12 +93,25 @@ async function writeBaseBlobs(base, directory, entries) {
     if (next.done) throw new Error(stderr || 'Git blob stream ended early.');
     pending = next.value;
   };
+  const request = (async () => {
+    for (let i = 0; i < blobs.length; i += 256) {
+      const batch = blobs.slice(i, i + 256).map(entry => entry.blob).join('\n') + '\n';
+      await new Promise((resolve, reject) => child.stdin.write(batch, error => error ? reject(error) : resolve()));
+    }
+    child.stdin.end();
+  })();
+  request.catch(() => {});
+  const writes = [], links = new Map();
+  let queuedBytes = 0;
+  const flush = async () => {
+    const results = await Promise.allSettled(writes.splice(0));
+    queuedBytes = 0;
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  };
   try {
-    for (const entry of entries) {
-      if (entry.type !== 'blob') continue;
+    for (const entry of blobs) {
       const target = path.join(directory, entry.name);
-      await mkdir(path.dirname(target), { recursive: true });
-      child.stdin.write(`${entry.blob}\n`);
       let header = '';
       for (;;) {
         if (!pending.length) await refill();
@@ -80,28 +125,39 @@ async function writeBaseBlobs(base, directory, entries) {
       }
       const [id, type, length] = header.split(' ');
       if (id !== entry.blob || type !== 'blob' || !/^\d+$/.test(length)) throw new Error(`Cannot read Git blob ${entry.blob}.`);
-      const linkChunks = [];
-      const file = entry.mode === '120000' ? null : await open(target, 'w', entry.mode === '100755' ? 0o755 : 0o644);
+      const mode = entry.mode === '100755' ? 0o755 : 0o644;
+      const chunks = [];
+      const file = Number(length) > 1024 * 1024 && entry.mode !== '120000' ? await open(target, 'wx', mode) : null;
       try {
         let remaining = Number(length);
         while (remaining > 0) {
           if (!pending.length) await refill();
           const count = Math.min(remaining, pending.length), bytes = pending.subarray(0, count);
           if (file) await file.writeFile(bytes);
-          else linkChunks.push(bytes);
+          else chunks.push(bytes);
           pending = pending.subarray(count); remaining -= count;
         }
       } finally { await file?.close(); }
       if (!pending.length) await refill();
       if (pending[0] !== 10) throw new Error('Invalid Git blob separator.');
       pending = pending.subarray(1);
-      if (!file) {
-        const link = Buffer.concat(linkChunks).toString('utf8');
-        const relative = path.relative(directory, path.resolve(path.dirname(target), link));
-        if (!path.isAbsolute(link) && relative !== '..' && !relative.startsWith(`..${path.sep}`)) await symlink(link, target);
+      if (!file && entry.mode !== '120000') {
+        const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+        const write = writeFile(target, bytes, { flag: 'wx', mode });
+        write.catch(() => {});
+        writes.push(write); queuedBytes += bytes.length;
+        if (writes.length >= 32 || queuedBytes >= 8 * 1024 * 1024) await flush();
+      }
+      if (entry.mode === '120000') {
+        const link = Buffer.concat(chunks).toString('utf8');
+        if (link && !link.includes('\0')) links.set(entry.name, link);
       }
     }
-    child.stdin.end();
+    await flush();
+    for (const [name, target] of links) {
+      if (safeBaseLink(name, target, links)) await symlink(target, path.join(directory, name));
+    }
+    await request;
     await done;
   } catch (error) {
     if (spawnError?.code === 'ENOENT') throw new CliError('GIT_UNAVAILABLE', 'Git is unavailable; install Git and retry --base.', { cause: spawnError });
@@ -110,7 +166,17 @@ async function writeBaseBlobs(base, directory, entries) {
   } finally {
     if (child.exitCode === null) child.kill();
     await done.catch(() => {});
+    await Promise.allSettled([request, ...writes]);
   }
+}
+
+async function populate(base, directory) {
+  const tree = await git(base.root, ['ls-tree', '-r', '-z', base.sha]);
+  const entries = tree.split('\0').filter(Boolean).map(entry => {
+    const [, mode, type, blob, name] = /^(\d{6}) (blob|commit) ([a-f0-9]+)\t([\s\S]+)$/.exec(entry);
+    return { mode, type, blob, name };
+  });
+  await writeBaseBlobs(base, directory, entries);
 }
 
 /** Materialize tracked bytes without export attributes or a Git worktree. */
@@ -121,12 +187,7 @@ export async function materializeBase(base, temporaryDirectory = tmpdir()) {
     catch (error) { throw revisionError(error, directory, base); }
   };
   try {
-    const tree = await git(base.root, ['ls-tree', '-r', '-z', base.sha]);
-    const entries = tree.split('\0').filter(Boolean).map(entry => {
-      const [, mode, type, blob, name] = /^(\d{6}) (blob|commit) ([a-f0-9]+)\t([\s\S]+)$/.exec(entry);
-      return { mode, type, blob, name };
-    });
-    await writeBaseBlobs(base, directory, entries);
+    await populate(base, directory);
     return { directory, close };
   } catch (error) {
     const failure = revisionError(error, directory, base);
@@ -134,6 +195,31 @@ export async function materializeBase(base, temporaryDirectory = tmpdir()) {
     failure.warnings = revisionValue(failure.warnings, directory, base.root);
     throw failure;
   }
+}
+
+/** The cache entry's tree holds tracked bytes and the chosen installation links.
+ * The tracked tree is published once and remains leased through final validation. */
+export async function openCachedBase(base, stateDirectory, environment, projectPrefix) {
+  const root = path.join(stateDirectory, 'cache', 'git-revisions-v1', buildDigest(base.root));
+  const key = buildDigest(JSON.stringify([base.sha, environment, projectPrefix]));
+  const cached = await openCachedDirectory(root, key, 4, async staging => {
+    const tree = path.join(staging, 'tree');
+    await mkdir(tree);
+    await populate(base, tree);
+    await mkdir(path.join(tree, projectPrefix), { recursive: true });
+    for (const [prefix, modules] of environment) {
+      const directory = path.join(tree, prefix);
+      await mkdir(directory, { recursive: true });
+      try { await symlink(modules, path.join(directory, 'node_modules'), 'junction'); }
+      catch (error) {
+        // A revision with tracked node_modules needs the original disposable
+        // environment replacement behavior.
+        if (error.code !== 'EEXIST') throw error;
+        throw Object.assign(Error('Tracked node_modules in revision.'), { code: 'CACHE_ENVIRONMENT_CONFLICT' });
+      }
+    }
+  });
+  return { directory: await realpath(path.join(cached.directory, 'tree')), close: cached.close };
 }
 
 export async function currentHead(base) {

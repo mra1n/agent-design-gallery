@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { availableParallelism, totalmem } from 'node:os';
 import { mkdir, readFile, writeFile, rename, readdir, stat, unlink, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { createIndexStore } from './index-store.mjs';
 import { perfSpan } from '../perf.mjs';
 import { CliError, errorCatalog } from '../cli-output.mjs';
 import { kitFingerprintFiles } from './kit/index.mjs';
@@ -17,9 +18,8 @@ const memoryLimit = 32 * 1024 * 1024, diskLimit = 256 * 1024 * 1024;
 // Builds wait mostly on the esbuild service, so a few workers scale with cores
 // while each keeps a bounded heap.
 const workerLimit = Math.max(2, Math.min(6, availableParallelism() - 2, Math.floor(totalmem() / 2 ** 32)));
-const workerHeapMb = 1024, recycleAfter = 32;
-// Evaluated build modules stay in a worker's module map, so retire a worker
-// once its heap crosses half its limit instead of waiting for an out-of-memory exit.
+const workerHeapMb = 1024, recycleAfter = 128;
+// Recycle on sustained heap growth and cap attempts for worker-owned runtimes.
 const recycleHeapBytes = workerHeapMb * 1024 * 1024 / 2;
 
 export class BuildPool {
@@ -71,16 +71,27 @@ export class BuildPool {
     this.retiring.add(done);
   }
   create() {
-    const slot = { worker: new Worker(new URL('./build-worker.mjs', import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: workerHeapMb },stdout:true,stderr:true }), attempts: 0, job: null };
-    slot.worker.stdout.pipe(process.stderr);slot.worker.stderr.pipe(process.stderr);
+    const slot = { worker: new Worker(new URL('./build-worker.mjs', import.meta.url), { resourceLimits: { maxOldGenerationSizeMb: workerHeapMb },stdout:true,stderr:true }), attempts: 0, retainedAttempts: 0, job: null };
+    for (const stream of [slot.worker.stdout, slot.worker.stderr]) {
+      stream.on('data', chunk => {
+        stream.pause();
+        process.stderr.write(chunk, () => stream.resume());
+      });
+    }
     this.slots.add(slot); this.counters.spawned++;
     slot.worker.on('message', message => {
       if (slot.retired || message.id !== slot.job?.id) return;
       const job = slot.job; slot.job = null;
       slot.heapBytes = message.heapBytes;
+      if (message.esm || job.payload.name.endsWith('.mmd')) slot.retainedAttempts++;
       const failure=message.error && Object.assign(Object.hasOwn(errorCatalog,message.error.code) ? new CliError(message.error.code,message.error.message,{context:message.error.context}) : new Error(message.error.message),message.error);
       this.finish(job, failure || null, message.result);
-      if (slot.attempts >= recycleAfter || slot.heapBytes > recycleHeapBytes) { this.counters.recycled++; this.retire(slot); }
+      if (slot.retainedAttempts >= 32 || slot.attempts >= recycleAfter || slot.heapBytes > recycleHeapBytes) {
+        this.counters.recycled++;
+        const end = perfSpan('build-worker-recycle', job.payload.name);
+        end?.({ attempts: slot.attempts, heapBytes: slot.heapBytes });
+        this.retire(slot);
+      }
       else slot.worker.unref();
       this.drain();
     });
@@ -123,16 +134,64 @@ export class BuildPool {
   stats() { return { ...this.counters, workers: this.slots.size, retiring: this.retiring.size, active: [...this.slots].filter(s => !s.retired && s.job).length, queued: this.queue.length, workerHeapBytes: [...this.slots].map(s => s.heapBytes ?? 0) }; }
 }
 
-export async function createBuildStore({ config, cacheDirectory }) {
+const fingerprints = new Map();
+function buildFingerprint(overlay) {
+  if (!fingerprints.has(overlay)) {
+    const require = createRequire(import.meta.url);
+    const files = [
+      ...['../../package.json', './build.mjs', './frame-document.mjs', './html.mjs', './runtime.mjs', './tokens.mjs',
+        './text.mjs', './project.mjs', './build-worker.mjs', './build-store.mjs', './build-inputs.mjs', './observation-dynamic.mjs',
+        './dynamic-reads.mjs', './token-reachability.mjs', './impact-eligibility.mjs', './source-facts.mjs', './arch.mjs', './arch-browser.mjs', './browser.mjs',
+        ...(overlay ? ['./arch-overlay.mjs', './arch-git.mjs'] : [])].map(file => new URL(file, import.meta.url)),
+      ...kitFingerprintFiles(),
+      require.resolve('esbuild/package.json'), require.resolve('tailwindcss/package.json'),
+    ];
+    fingerprints.set(overlay, Promise.all(files.map(file => readFile(file))).then(files => digest(Buffer.concat(files))));
+  }
+  return fingerprints.get(overlay);
+}
+
+/** Finite CLI builds use an immutable content key and a bounded per-source
+ * candidate list. The endpoint supplies the same resolution/setting identity
+ * from any checkout and validates each candidate against its own file bytes. */
+export async function createContentBuildStore({ config, cacheDirectory, context, hashesFor, persist = true }) {
+  const shards = await createIndexStore({ directory: cacheDirectory, persist, memoryLimit: 0, compress: true, persistAccess: true });
+  const pool = new BuildPool();
+  const namespace = digest(JSON.stringify([await buildFingerprint(false), context]));
+  const get = async (name, { cache = true } = {}) => {
+    const sourceHashes = await hashesFor([name]);
+    const lookup = sourceHashes && JSON.stringify(['source', namespace, name, sourceHashes[name]]);
+    const candidates = lookup ? await shards.get(lookup) : null;
+    const usable = Array.isArray(candidates) ? candidates.filter(item =>
+      typeof item?.key === 'string' && Array.isArray(item.dependencies)) : [];
+    const keyFor = hashes => JSON.stringify(['build', namespace, name, Object.entries(hashes).sort()]);
+    if (cache) for (const candidate of usable) {
+      const hashes = await hashesFor(candidate.dependencies);
+      if (hashes && keyFor(hashes) === candidate.key) {
+        const built = await shards.get(candidate.key);
+        if (built?.inputHash === digest(candidate.key) && built.impactDynamic === false && Array.isArray(built.proofInputs)) return built;
+      }
+    }
+    const built = await pool.run({ config, name }, new AbortController().signal);
+    const key = keyFor(built.dependencyHashes);
+    built.inputHash = digest(key);
+    if (lookup && built.impactDynamic === false && sourceHashes[name] === built.dependencyHashes[name]) {
+      await shards.put(key, built);
+      await shards.put(lookup, [{ key, dependencies: Object.keys(built.dependencyHashes) },
+        ...usable.filter(item => item.key !== key)].slice(0, 8));
+    }
+    return built;
+  };
+  return {
+    get, releaseWorkers: () => pool.close(), stats: () => ({ ...pool.stats(), ...shards.stats(), builds: pool.stats().attempts }),
+    async close() { try { await pool.close(); } finally { await shards.close(); } },
+  };
+}
+
+export async function createBuildStore({ config, cacheDirectory, stateDirectory }) {
   const design = await realpath(config.design);
-  const workerConfig = { root: await realpath(config.root), design, output: config.output, sources: config.sources, arch:config.arch, check:config.check, ...(config.kit?{kit:config.kit}:{}), ...(config.overlay?{overlay:config.overlay}:{}) };
-  const require = createRequire(import.meta.url);
-  const fingerprint = digest(Buffer.concat(await Promise.all([
-    ...['../../package.json', './build.mjs', './frame-document.mjs', './html.mjs', './runtime.mjs', './tokens.mjs', './text.mjs', './project.mjs', './build-worker.mjs', './build-store.mjs', './arch.mjs', './arch-browser.mjs', './browser.mjs'].map(file => new URL(file, import.meta.url)),
-    ...kitFingerprintFiles(),
-    ...(config.overlay?['./arch-overlay.mjs','./arch-git.mjs'].map(file=>new URL(file,import.meta.url)):[]),
-    require.resolve('esbuild/package.json'), require.resolve('tailwindcss/package.json'),
-  ].map(file => readFile(file)))));
+  const workerConfig = { root: await realpath(config.root), design, vendorStateDirectory: stateDirectory, output: config.output, sources: config.sources, arch:config.arch, check:config.check, ...(config.kit?{kit:config.kit}:{}), ...(config.overlay?{overlay:config.overlay}:{}) };
+  const fingerprint = await buildFingerprint(!!config.overlay);
   const namespace = digest(JSON.stringify({ fingerprint, design, ...(config.kit?{kit:config.kit}:{}), ...(config.overlay?{overlay:config.overlay}:{}), arch:config.arch, check:config.check, sources: config.sources, sourceFiles: config.sourceFiles }));
   const directory = cacheDirectory, indexPath = path.join(directory, 'index.json');
   await mkdir(directory, { recursive: true });
@@ -206,7 +265,7 @@ export async function createBuildStore({ config, cacheDirectory }) {
     if (saved?.namespace === namespace && Array.isArray(saved.entries)) {
       for (let i = 0; i < saved.entries.length; i += 16) {
         const batch = saved.entries.slice(i, i + 16);
-        const verified = await Promise.all(batch.map(entry => valid(entry, startupHashes)));
+        const verified = await Promise.all(batch.map(entry => Array.isArray(entry?.dependencies) && entry.dependencies.every(name => typeof name === 'string') && typeof entry.path === 'string' && valid(entry, startupHashes)));
         batch.forEach((entry, index) => {
           if (verified[index]) { entries.set(entry.path, entry); link(entry); }
         });

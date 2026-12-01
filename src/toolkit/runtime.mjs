@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { icons } from 'lucide';
 import { escape } from './html.mjs';
 export { escape };
@@ -16,9 +17,11 @@ export function attributes(props) {
     return ` ${key}="${escape(value === true ? '' : value)}"`;
   }).join('');
 }
-const artworkSources = new Map();
-export function registerArtwork(url, source) { artworkSources.set(url,source); return url; }
-export const artworkSource = url => artworkSources.get(url);
+const artworkScopes = new AsyncLocalStorage(), fallbackArtwork = new Map();
+const artworkSources = () => artworkScopes.getStore() ?? fallbackArtwork;
+export const withArtworkScope = work => artworkScopes.run(new Map(), work);
+export function registerArtwork(url, source) { artworkSources().set(url,source); return url; }
+export const artworkSource = url => artworkSources().get(url);
 const componentOwners = new WeakMap();
 export const componentOwner = component => componentOwners.get(component);
 export function registerComponent(component, source, name) {
@@ -36,7 +39,7 @@ export function jsx(type, props = {}, key = props.key) {
     return key == null ? owned : stampIdentity(owned, {key, ...(owner ? {owner} : {})});
   }
   if (['script', 'style'].includes(type.toLowerCase())) throw Error(`Forbidden <${type}>; use tokens and utility classes`);
-  const art=artworkSources.get(props.src ?? props.href ?? props['xlink:href']);
+  const art=artworkSource(props.src ?? props.href ?? props['xlink:href']);
   if(art)props={...props,'data-adg-art':art};
   if (key != null) props = {...props, 'data-adg-keys':JSON.stringify([...(props['data-adg-keys'] ? JSON.parse(props['data-adg-keys']) : []), {key}])};
   const result = markup(`<${type}${attributes(props)}>${voids.has(type) ? '' : children(props.children) + `</${type}>`}`);

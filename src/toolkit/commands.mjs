@@ -8,6 +8,7 @@ import { loadMotionPatterns } from './motion-patterns.mjs';
 import { deadEndFindings } from './motion-flows.mjs';
 import { motionEvaluator } from './motion-check.mjs';
 import { sourceMotion } from './motion-css.mjs';
+import { openProjectIndex } from './project-index.mjs';
 import { buildSource } from './build.mjs';
 import { selectSources, relative, loadTokens, sourceDirectories, archFiles, featureFolderProblems, readGroups, listSources } from './project.mjs';
 import { importDirectionViolations, singleConsumerComponents, chapterWarnings } from './asset-rules.mjs';
@@ -156,11 +157,11 @@ export const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclus
 export async function check(config, args = [], options = {}, log = console.log, error = console.error, { launchBrowser = launch, session } = {}) {
   if (options.impacted && !session) return withImpacted(config, args, options, 'check', selected =>
     check(config, args, options, log, error, { launchBrowser, session: selected }));
-  const write = !options['read-only'];
+  const started = performance.now(), write = !options['read-only'];
   /** @type {import('./results.mjs').CheckData} */
   const data = { project: config.root, readOnly: !write, complete: false, impact: session?.selection ?? null, sources: [], summary: { sources: 0, frames: 0, evaluations: 0, problems: 0 }, findings: [], proposed: [] };
   const warnings = [], humanProblems = new Set(), findingKeys = new Set(), graph = {};
-  let browser, primary;
+  let browser, primary, readOnlyIndex;
   const add = (problem, file, frame = null, theme = null, source = relative(config, file)) => {
     const finding = { ...problem, source, frame, theme };
     const key = JSON.stringify(finding);
@@ -244,6 +245,18 @@ export async function check(config, args = [], options = {}, log = console.log, 
     }
     const arch = files.some(file => file.endsWith('.mmd')) ? await import('./arch.mjs') : null;
     let page;
+    const planned = new Map();
+    if (!session && !write && files.some(file => file.endsWith('.tsx'))) {
+      const prepareMs = performance.now() - started, indexStarted = performance.now();
+      readOnlyIndex = await openProjectIndex(config, { fresh: true, persist: false, persistBuilds: true });
+      const indexMs = performance.now() - indexStarted, buildStarted = performance.now();
+      const sources = files.filter(file => file.endsWith('.tsx')).map(file => relative(config, file));
+      const outcomes = await Promise.allSettled(sources.map(source => readOnlyIndex.materialize(source)));
+      sources.forEach((source, i) => planned.set(source, outcomes[i]));
+      await readOnlyIndex.releaseMaterializers();
+      data.timings = { prepareMs, indexMs, materializeMs: performance.now() - buildStarted, proofMs: 0 };
+    }
+    const workStarted = performance.now();
     const builtSources = new Map(), allBuilt = new Map(), failedSources = new Map();
     for (const file of files) {
       const architecture = file.endsWith('.mmd');
@@ -261,6 +274,11 @@ export async function check(config, args = [], options = {}, log = console.log, 
         // Static architecture rejection is a completed rule evaluation and needs no browser.
         if (session && !architecture) built = session.views[1].built.get(relative(config, file));
         else if (session && !session.chosen.some(row => row.source === relative(config, file) && session.themes.some(theme => session.scheduled(row, theme)))) continue;
+        else if (planned.has(relative(config, file))) {
+          const outcome = planned.get(relative(config, file));
+          if (outcome.status === 'rejected') throw outcome.reason;
+          built = outcome.value;
+        }
         else { browser ??= await launchBrowser(); built = await buildSource(config, file, { allowLegacy: false, write: session ? false : write, browser }); }
       } catch (cause) {
         const legacy = cause.errors?.find(item => item.detail?.code === 'LEGACY_SOURCE');
@@ -401,6 +419,13 @@ export async function check(config, args = [], options = {}, log = console.log, 
     for (const item of data.proposed) log(`PROPOSED ${item.source}#${item.frame} (${item.scope})`);
     for (const warning of warnings.filter(warning => warning.code === 'REDUNDANT_FRAME')) log(`WARNING ${warning.message}`);
     log(message);
+    if (data.timings) {
+      data.timings.workMs = performance.now() - workStarted;
+      const generationStarted = performance.now();
+      await readOnlyIndex.verifyInputs();
+      data.timings.generationMs = performance.now() - generationStarted;
+      data.timings.totalMs = performance.now() - started;
+    }
     if (!files.length) emptySelection(warnings);
     if (primary) { primary.humanReported = true; throw primary; }
     data.complete = true;
@@ -409,7 +434,10 @@ export async function check(config, args = [], options = {}, log = console.log, 
   } catch (cause) {
     primary = commandFailure(cause, data, warnings);
     throw primary;
-  } finally { if (browser) await cleanup(() => browser.close(), primary); }
+  } finally {
+    try { if (browser) await cleanup(() => browser.close(), primary); }
+    finally { await cleanup(() => readOnlyIndex?.close(), primary); }
+  }
 }
 
 export async function render(config, args = [], options = {}, log = console.log, { launchBrowser = launch, session, readSystemTheme = systemTheme } = {}) {

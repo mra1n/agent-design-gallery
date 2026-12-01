@@ -14,9 +14,9 @@ Previews are SVG images with cropped viewBoxes, preserving document-local styles
 
 The server uses `src/toolkit/build-store.mjs` for TSX builds. Each source has a content hash over its rendered frames, CSS, imports and source identity; its input hash covers the actual bytes read from the source and dependency closure. Package/toolkit versions, discovery configuration and the code-file inventory identify the persistent build namespace. Dependency hashes are validated on restart. A helper addition or removal invalidates resolution-sensitive builds; ordinary edits use reverse dependency edges. Superseded work is cancelled, including first builds whose dependency closure is not known yet. The next scoped manifest rehashes invalidated, previously built sources in that scope. Unchanged output hashes reuse the existing geometry and previews. Filesystem modification times still update in navigation and labels.
 
-`src/toolkit/build-worker.mjs` evaluates project modules in a lazy pool of up to six workers (two minimum; fewer on small machines: cores minus two, and one per 4 GiB of memory), each with a 1 GiB old-space limit. A worker is replaced after 32 attempts, including failures, or once its last-build heap exceeds half its limit, so Node's ESM module map has a bounded lifetime. A job whose worker exits on its heap limit is retried once on a fresh worker before it fails. The parent retains compact payloads in a 32 MiB LRU; its build-cache disk budget is 256 MiB. CLI check/render commands keep their direct builder path. `GET /api/cache-stats` reports process memory, live workers, recycling/cancellation/retry counts and cache sizes for performance tooling.
+`src/toolkit/build-worker.mjs` evaluates source bundles in a lazy pool of up to six workers. The pool uses cores minus two and one worker per 4 GiB of memory, with a minimum of two. CommonJS source bundles run with scoped module exports and a resolver for the bundle's external imports. Their code and artwork provenance can be collected after the build. Sources that require top-level `await`, `import.meta`, or the original ESM interop use the ESM evaluator. Each worker has a 1 GiB old-space limit and retires after 128 attempts, 32 ESM or architecture evaluations, or an observed heap above 512 MiB. A worker heap exit retries its job once. `GET /api/cache-stats` reports live viewer memory and worker counters.
 
-Kit projects bundle allowlisted npm packages into a split ESM vendor build under the system temporary directory (`src/toolkit/kit/vendor.mjs`), passing them through the same React boundary rewrites as source bundles. The first build is seeded with the package specifiers found in design sources and kit roots, and its output is shared by the threads of one process and removed when the process exits. Source bundles read packages through runtime shims instead of re-bundling them, so package modules are evaluated once per thread and vendor generation, like React. A specifier missing from the vendor build adds a new generation. Sources whose packages esbuild cannot split fall back to inline bundling.
+Kit projects share split ESM vendor bundles under `cache/kit-vendor-v1/`. The key covers the kit and esbuild fingerprints, project manifests and lockfiles, resolved package identities, React mode and sorted specifiers. The first generation is seeded from design sources and kit roots. A worker loads each generation once and keeps it leased while it can resolve its chunks. The cache retains up to 24 unpinned generations and uses process-owned temporary storage if the state directory is unavailable. The React adapter selects production SSR and supplies an ADG JSX entry that preserves declaration locations and owner, key and kit markers. Unsupported vendor entries fall back to inline bundling.
 
 `src/viewer-cache.mjs` stores measured metadata and ready-cropped SVGs under the server's state directory, separate from design sources. Its metadata LRU is 32 MiB; its disk LRU is 256 MiB with at most 2,048 records. Manifest references refresh LRU recency so unchanged current sources stay cached while old revisions are evicted. On a warm canvas open, the manifest supplies compact frame bounds for the requested theme. The viewer can arrange those bounds and start decoding cached viewport previews while it retrieves complete interaction metadata in viewport order. Only hydrated sources enter the progressive board. Final placement uses the complete measured sources. A missing layout projection falls back to ordinary metadata retrieval. Subsequent manifests carry source hashes, metadata references and cached preview IDs. The compact source response carries frame HTML and one shared stylesheet, with no second copy of every full frame document. Relationships use the cached source graph. Large geometry and cropped-preview uploads use gzip when the browser supports it. Both encoded and expanded request bodies are size-limited. Cache writes persist geometry and generated cropped previews once; the browser does not upload a second full-source SVG.
 
@@ -105,12 +105,13 @@ and snapshot rules.
 
 ### Storage and freshness
 
-The state directory defaults to `$XDG_STATE_HOME/agent-design-gallery`, otherwise
-`~/.local/state/agent-design-gallery`, and accepts `--state-dir`. Content-keyed observation,
-source and palette shards live in `cache/<project identity>/index-v1/`; compilation uses
-its sibling `build/`. Derived data is external to consumer sources. The index shard LRU
-has a 32 MiB memory and 256 MiB disk budget, separate from build-store budgets. Oversized
-facts can be processed without retention; eviction changes cost, not completeness.
+The state directory defaults to `~/.agent-design-gallery`. Use `ADG_STATE_DIR` to isolate
+an invocation or `--state-dir` on commands that accept it. Observation, source and palette
+shards live in `cache/<project identity>/index-v1/`, with a 32 MiB memory and 256 MiB
+disk budget. Finite TSX queries share a separate 256 MiB compressed build cache in
+`cache/content-build-v1/`; viewer transport keeps its project-scoped build store.
+Derived data lives outside consumer sources. An oversized shard is processed in memory
+for its requesting operation and can be rebuilt after eviction.
 
 `index-store.mjs` installs each completed shard by atomic rename, tracks sizes in memory
 and trims overflow in batches. It inventories once on open and reconciles concurrent
@@ -155,14 +156,17 @@ no parallel impact index. Impact reads no observation shards and launches no bro
 
 ### Operation lifecycle
 
-1. Resolve exact Git endpoints through the existing disposable-base lifecycle, using revision-local
-   configs and source inventories with the installed runtime/dependencies. Enumerate staged,
-   unstaged and untracked working changes, or two exact commits; union old/new reverse closures and
-   identities. Preserve deletions and rename candidates rather than auto-matching them.
-2. Freshly build/execute every TSX entry on both sides once through the shared index/build pool.
-   Reuse content-valid registration transforms, never executed payloads or derived source shards
-   for a Git proof. Operation-local materializations feed both classification and later captures.
-   Hypothetical candidate queries may use valid build/source shards but cannot prove skips.
+1. Resolve exact Git endpoints and load their revision-local configs and source inventories with
+   the installed dependencies. Enumerate staged, unstaged and untracked working changes, or
+   changes between two exact commits. Union old/new reverse closures and preserve lifecycle
+   and rename candidates.
+2. Materialize every TSX entry through the shared finite build store. A deterministic entry is
+   reusable after validating its design-relative identity, dependency bytes, resolution inventory,
+   config and kit settings, origin mode, installed environment and toolkit fingerprint. Either
+   endpoint can populate the entry for the other. Build workers compute source facts, shared CSS
+   eligibility, frame HTML eligibility and token dependencies. Dynamic or opaque executions build
+   again per endpoint. Each endpoint's materializations feed both classification and capture.
+   Hypothetical queries use the same build cache for candidate evidence.
 3. Keep emitted part occurrences, lexical token dependencies, mappings and conservative build/global
    reachability as distinct evidence. For example, a fictional Badge source's helper edit can seed
    dependent frames even when no Badge occurrence was emitted. Neither absence proves safety.
@@ -172,27 +176,28 @@ no parallel impact index. Impact reads no observation shards and launches no bro
    diff reuses its existing paired/structural capture pipeline. No TSX entry is executed again.
 5. Close owned browser/worker resources and validate source/dependency bytes, discovery and
    resolution inventories, token bytes, config inputs/results and working-change inventory before
-   removing revision trees. Generated output PNG/JSON files are excluded from artifact discovery;
+   releasing revision trees. Generated output PNG/JSON files are excluded from artifact discovery;
    observed build/config dependencies are still byte-validated. A concurrent change returns
    IMPACT_INPUT_CHANGED with discarded proofs. Reports finalize after this validation.
 
 ### Equality rule
 
-Only fresh materialized-input equality can establish a skip. For a matched TSX frame/theme, compare
-canonical bytes containing the exact builder document with its provenance-separated token block
-replaced as below, parent/dimensions and per-side resolved capture policy. Source hashes, occurrence
-absence, dependency absence and matching token colors are insufficient. Digests identify/explain
-projections and never decide equality.
+A skip requires eligible materialized-input equality. For a matched TSX frame/theme, compare the
+canonical builder document with its provenance-separated token block replaced as below, plus
+parent/dimensions and each side's resolved capture policy. When both endpoints resolve to the same
+validated deterministic build and capture policy, their exact cached output supplies the equality
+directly. Other pairs compare the style, markup and metadata segments. Source and occurrence data
+describe candidate reach without establishing materialized equality.
 
 The builder and proof share document construction. Shared style bytes, markup and canonical
 metadata/policy can be compared as exact segments without reserializing a full stylesheet per frame;
 explanation digests still describe the original whole projection. Both endpoints are rendered under
-one operation's browser/capture assumptions. Proof computations are never cached or reused across
-invocations; report metadata is descriptive, not a later skip receipt.
+one operation's browser/capture assumptions. Each invocation issues its own proof verdicts after
+generation validation. Builds retain the eligibility and token reachability inputs to those verdicts.
 
 The token replacement is lexical, not CSSOM/cascade analysis. Decode CSS escapes and HTML character
 references in addition to raw text, taking the union of --ident spellings outside the appended raw
-token block. Scan shared CSS once per entry/side and markup once per frame, then follow theme-local
+token block. On a build miss, scan shared CSS once per entry and markup once per frame, then follow theme-local
 var targets and fallbacks through declarations. Record each reachable declaration or absence;
 cycles terminate through visited names. Dark overrides select the effective dark declarations.
 `@theme inline reference` utilities preserve var references. Git comparison also retains exact
@@ -214,7 +219,9 @@ Parse the materialized document loaded at about:blank. Eligibility has two check
 Other references require rendering. Parse/decoding failures and uninspectable CSS resources retain
 explicit reasons. Ordinary hyperlinks are not resource loads. No additional animation/media/canvas
 exclusion is imposed: reduced motion and capture policy apply identically to equal documents.
-Time/random/global/config output is freshly materialized, even when source bytes match. System font
+Executed clock, randomness and ambient-state reads cause fresh endpoint builds. Vendor
+initialization and calls are observed separately from the conservative Inspector observation hint.
+Configuration is evaluated and revalidated for each query. System font
 selection and browser rasterization retain ordinary diff's shared-operation assumptions; impact adds
 no font-content hash, OS/browser/GPU fingerprint or persisted environment certificate. Owner's
 observation environment identity above is a different cache boundary and is never a skip proof.
@@ -235,10 +242,12 @@ limits. The working tree remains the current input throughout the command.
 
 1. **Revision inputs.** `diff-inputs.mjs` uses `arch-git.mjs` to resolve a commit and
    materialize its tracked tree, preserving a nested project's repository-relative
-   location. Binary `cat-file --batch` blobs stream to disk with backpressure rather
-   than accumulating a repository-sized buffer. The owned directory is disposable,
-   without a Git worktree registration. Required unavailable external inputs retain
-   actionable diagnostics at the original repository path.
+   location. Pipelined `cat-file --batch` reads and bounded writes preserve the original
+   tracked bytes and executable modes independently of Git export attributes. Relative
+   symlinks are checked across the tree before installation. Normal queries lease a
+   SHA-keyed entry under `cache/git-revisions-v1/`; each repository retains four
+   revisions when idle. Explicit temporary directories use an operation-owned copy.
+   Required unavailable inputs retain diagnostics at the original repository path.
 2. **Historical environment.** Load the base revision's config/helpers, tokens, art,
    imports and source directories. If it has a legacy config, run the existing project
    migration on the disposable tree before loading it. Record changes and emit
@@ -252,7 +261,7 @@ limits. The working tree remains the current input throughout the command.
    Build revision-local documents with `write:false`, sharing captured dependency
    bytes within each side and the existing bounded source-registration transform
    cache. Ordinary diff builds selected sources and active parent dependencies. Impacted diff
-   uses the full fresh materialization above, then schedules captures. A TSX entry
+   uses the validated materializations above, then schedules captures. A TSX entry
    executes its declared frames and compiles shared CSS, but only selected frames
    and explicit support parents are captured. Architecture sources borrow the same
    browser for label measurement and use plain revision-local tokens/sidecars.
@@ -289,7 +298,7 @@ limits. The working tree remains the current input throughout the command.
    artifacts and per-row JSON finish. Store selected rows and extra `support` rows
    separately; their IDs link full parent renders to cropped parts. JSON includes
    policy, class counts, findings, environment and phase wall timings. Close pages,
-   browser and the disposable base tree before a completed gate verdict. Execution
+   browser and release the base tree before a completed gate verdict. Execution
    or cleanup failure retains completed rows with `complete:false` and `verdict:null`.
    The final manifest supports later review-sheet composition without re-rendering.
 
@@ -401,4 +410,4 @@ comparison limit in the Inspector note. There is no viewer chrome addition.
 
 ## Review handoff
 
-`src/toolkit/review.mjs` owns standalone review generation. It consumes the same operation-local Git input trees and scheduling as `diff`. The hybrid pass removes supported frames with matching layout and paint observations, then calls the exact capture engine for the remaining rows. HTML compiles the frame documents into inert templates and shares style sheets across specimens. The browser mounts nearby cards and isolates their styles with Shadow DOM. PNG reuses the comparison captures in the same sheet renderer as `diff --impacted`. See [review handoff](design-toolkit.md#review-handoff) for classification and output semantics.
+`src/toolkit/review.mjs` owns standalone review generation. It consumes the same validated Git endpoints and scheduling as `diff`. The hybrid pass removes supported frames with matching layout and paint observations, then calls the exact capture engine for the remaining rows. HTML compiles the frame documents into inert templates and shares style sheets across specimens. The browser mounts nearby cards and isolates their styles with Shadow DOM. PNG reuses the comparison captures in the same sheet renderer as `diff --impacted`. See [review handoff](design-toolkit.md#review-handoff) for classification and output semantics.

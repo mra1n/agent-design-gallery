@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdtemp, mkdir, writeFile, rm, readFile, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile, realpath, symlink, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { loadConfig } from '../src/toolkit/config.mjs';
 import { starterTokens } from '../src/toolkit/project.mjs';
@@ -17,7 +17,8 @@ import { pixelComparator } from '../src/toolkit/pixel-diff.mjs';
 import { resolveDiffPolicy } from '../src/toolkit/diff-policy.mjs';
 import { snapshotFindings, settlePart } from '../src/toolkit/part-snapshot.mjs';
 import { validateFrame } from '../src/toolkit/build.mjs';
-import { prepareDiffInputs, matchDiffFrames } from '../src/toolkit/diff-inputs.mjs';
+import { openCachedBase, resolveBase } from '../src/toolkit/arch-git.mjs';
+import { prepareDiffInputs, matchDiffFrames, openDiffRevision } from '../src/toolkit/diff-inputs.mjs';
 import { migrate } from '../src/toolkit/migrate.mjs';
 
 async function project(t) {
@@ -473,7 +474,8 @@ test('diff rebuilds revision-local config, imports, tokens, artwork and diagrams
   await putDiff(root, 'visuals/modern/untracked.tsx', inputSource('untracked'));
   const originalStatus = (await git(repository, 'status', '--porcelain=v1', '-z')).stdout;
   const current = await loadConfig(root);
-  const inputs = await prepareDiffInputs(current, [], { base });
+  const temporaryDirectory = await temporary(t);
+  const inputs = await prepareDiffInputs(current, [], { base, temporaryDirectory });
   t.after(() => inputs.close());
   assert.equal(inputs.before.config.name, 'before-installed');
   assert.equal(inputs.after.config.name, 'after-installed');
@@ -575,4 +577,43 @@ test('frame matching preserves declaration order, exact identity and ambiguous a
   assert.equal(rows[2].matchKind, 'renamed_or_unknown');
   assert.equal(rows[3].matchKind, 'unmatched');
   assert.deepEqual(matchDiffFrames([], new Map(), new Map()), []);
+});
+
+test('Recurring bug class: SHA cache eviction preserves leased trees and isolates legacy migration', async t => {
+  const root = await temporary(t), state = await temporary(t);
+  await putDiff(root, 'adg.config.mjs', 'export default {};');
+  const revisions = [];
+  for (let i = 0; i < 6; i++) {
+    await putDiff(root, 'input.bin', Buffer.from([255, i, 10]));
+    await git(root, 'add', '.');
+    await git(root, 'commit', '-qm', 'test: revision');
+    revisions.push(await resolveBase({ root }, 'HEAD'));
+  }
+  const lease = await openCachedBase(revisions[0], state, [], '');
+  t.after(lease.close);
+  for (const revision of revisions.slice(1)) {
+    const entry = await openCachedBase(revision, state, [], '');
+    await entry.close();
+  }
+  assert.deepEqual(await readFile(path.join(lease.directory, 'input.bin')), Buffer.from([255, 0, 10]));
+  const latest = await openCachedBase(revisions.at(-1), state, [], '');
+  assert.equal((await readdir(path.dirname(path.dirname(latest.directory)))).filter(name => /^[a-f0-9]{64}$/.test(name)).length, 4);
+  await latest.close();
+  const hit = await openCachedBase(revisions.at(-1), state, [], '');
+  assert.equal(hit.directory, latest.directory);
+  await hit.close();
+
+  await rm(path.join(root, 'adg.config.mjs'));
+  await putDiff(root, 'sdg.config.mjs', 'export default {};');
+  await git(root, 'add', '.');
+  await git(root, 'commit', '-qm', 'test: legacy revision');
+  const legacy = await resolveBase({ root }, 'HEAD');
+  const raw = await openCachedBase(legacy, state, [], '');
+  t.after(raw.close);
+  const migrated = await openDiffRevision(legacy, legacy.root, undefined, state);
+  assert.equal(migrated.environment.baseMigration.applied, true);
+  assert.equal(existsSync(path.join(raw.directory, 'adg.config.mjs')), false);
+  assert.equal(existsSync(path.join(raw.directory, 'sdg.config.mjs')), true);
+  await migrated.close();
+  assert.equal(existsSync(migrated.config.root), false);
 });

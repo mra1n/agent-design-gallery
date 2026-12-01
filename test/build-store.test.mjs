@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, truncate, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, truncate, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBuildStore } from '../src/toolkit/build-store.mjs';
@@ -50,9 +50,19 @@ test('worker cache preserves exact build bytes, dependency invalidation and rest
   store.invalidate([name]);await store.get(name);
   assert.equal((await store.metadata()).length,1,'blob eviction keeps learned source metadata');
   assert.deepEqual(store.invalidate(['fixtures/value.json']),[name],'blob eviction keeps reverse dependency edges');
+  const indexFile = path.join(f.cacheDirectory, 'index.json');
+  const saved = JSON.parse(await readFile(indexFile, 'utf8'));
+  delete saved.entries[0].dependencies;
+  await store.close();
+  await writeFile(indexFile, JSON.stringify(saved));
+  await writeFile(filler, ''); await truncate(filler, 257 * 1024 * 1024);
+  store = await createBuildStore(f);
+  assert.deepEqual(await store.metadata(), []);
+  await assert.rejects(readFile(filler), { code: 'ENOENT' });
+
 });
 
-test('repeated builds recycle module lifetime and cancel unknown superseded consumers', async t => {
+test('Recurring bug class: per-source module retention and superseded worker jobs', async t => {
   const f = await fixture(t), store = await createBuildStore(f), name = 'components/example.tsx';
   t.after(() => store.close());
   const pending = store.get(name);
@@ -62,7 +72,7 @@ test('repeated builds recycle module lifetime and cancel unknown superseded cons
     await writeFile(path.join(f.config.design, name), f.source + `// revision ${revision}\n`);
     store.invalidate([name]); await store.get(name);
   }
-  assert.ok(store.stats().recycled >= 1);
+  assert.equal(store.stats().recycled, 0, 'synchronous source evaluations no longer consume the ESM attempt budget');
   assert.ok(store.stats().workers <= 2);
   assert.ok(store.stats().memoryBytes <= 32 * 1024 * 1024);
   const current = await store.get(name);

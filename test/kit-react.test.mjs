@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildSource } from '../src/toolkit/build.mjs';
@@ -29,6 +29,7 @@ function writeFiles(root, files) {
 function installSyntheticReact(root) {
   const reactIndex = `
 export const Fragment = Symbol.for('react.fragment');
+export const selectedMode = process.env.NODE_ENV;
 export function createElement(type, props, ...children) {
   const merged = props ? { ...props } : {};
   if (children.length === 1) merged.children = children[0];
@@ -47,11 +48,9 @@ export const jsxs = jsx;
 export default { Fragment, jsx, jsxs };
 `;
   const jsxDevRuntime = `
-import { Fragment, jsx } from './jsx-runtime.js';
+import { Fragment } from './jsx-runtime.js';
 export { Fragment };
-export function jsxDEV(type, props, key) {
-  return jsx(type, props, key);
-}
+export const jsxDEV = undefined;
 export default { Fragment, jsxDEV };
 `;
   const reactDomServer = `
@@ -89,6 +88,7 @@ export default { renderToStaticMarkup };
 `;
   const mockKitPkg = `
 import { createElement } from 'react';
+export const readClock = () => Math.random();
 export function MockPrimitive({ children, variant = 'default', ...rest }) {
   return createElement('div', { 'data-slot': 'mock-primitive', 'data-variant': variant, ...rest }, children);
 }
@@ -487,4 +487,50 @@ export function Button({ label, children }: { label?: string; children?: any }) 
   assert.equal(report.comparisons[0].verdict, 'changed');
   assert.equal(report.comparisons[0].change.kind, 'inherited');
   assert.ok(report.comparisons[0].change.causes.includes('frontend/components/ui/button.tsx'));
+});
+
+test('Contract: production React keeps origins and markers in default and production environments', async t => {
+  const root = createKitProject(t);
+  writeFiles(root, {
+    'design/components/production.tsx': `import {Frame} from 'adg'; import {selectedMode} from 'react';
+import {MockPrimitive, readClock} from 'mock-kit';
+export function Part(){return <MockPrimitive>{selectedMode}</MockPrimitive>}
+export default()=> <Frame name="mode"><div>{[1,2].map(i=><Part key={i}/>)}{false && readClock()}</div></Frame>;`,
+    'design/components/clock.tsx': `import {Frame} from 'adg'; import {readClock} from 'mock-kit'; export default()=> <Frame name="clock"><div>{readClock()}</div></Frame>;`,
+    'design/components/forbidden.tsx': `import {Frame} from 'adg'; export default()=> <Frame name="forbidden"><style/></Frame>;`,
+  });
+  const script = `
+    const root = process.argv[2];
+    const {loadConfig} = await import(${JSON.stringify(new URL('../src/toolkit/config.mjs', import.meta.url).href)});
+    const {openProjectIndex} = await import(${JSON.stringify(new URL('../src/toolkit/project-index.mjs', import.meta.url).href)});
+    const config = await loadConfig(root);
+    const index = await openProjectIndex(config, {frameOrigins: true, fresh: true, persist: false, persistBuilds: true, stateDirectory: root+'/state'});
+    try {
+      const mode = await index.materialize('design/components/production.tsx');
+      const clock = await index.materialize('design/components/clock.tsx');
+      let diagnostic;
+      try { await index.materialize('design/components/forbidden.tsx'); }
+      catch (error) { diagnostic = error.message; }
+      console.log(JSON.stringify({frame: mode.frames[0], staticVendor: mode.impactDynamic, dynamicVendor: clock.impactDynamic, diagnostic}));
+    } finally { await index.close(); }
+  `;
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  const entry = path.join(root, 'read-build.mjs');
+  writeFileSync(entry, script);
+  const run = env => JSON.parse(execFileSync(process.execPath, [entry, root], { env, encoding: 'utf8' }));
+  const normal = run(env);
+  const vendor = path.join(root, 'state/cache/kit-vendor-v1');
+  const entries = readdirSync(vendor).filter(name => /^[a-f0-9]{64}$/.test(name));
+  assert.equal(entries.length, 1);
+  const manifest = path.join(vendor, entries[0], 'manifest.json');
+  const before = statSync(manifest);
+  const production = run({ ...env, NODE_ENV: 'production' });
+  assert.equal(statSync(manifest).ino, before.ino, 'second CLI process reuses the published vendor bundle');
+  assert.deepEqual(normal, production);
+  assert.equal(normal.staticVendor, false);
+  assert.equal(normal.dynamicVendor, true);
+  assert.deepEqual(normal.frame.declaration, { source: 'design/components/production.tsx', line: 4, column: 20 });
+  for (const pattern of [/production/, /data-adg-kit/, /data-adg-owners/, /data-adg-keys/]) assert.match(normal.frame.html, pattern);
+  assert.match(normal.diagnostic, /forbidden\.tsx:1:\d+: Forbidden <style>/);
 });

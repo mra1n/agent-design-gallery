@@ -1,15 +1,19 @@
-import { readFile, realpath, readdir } from 'node:fs/promises';
+import { readFile, realpath, readdir, readlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { listSources, archFiles, sourceDirectories, relative, loadTokens } from './project.mjs';
 import { tokenLocations } from './tokens.mjs';
 import { CliError } from '../cli-output.mjs';
-import { createBuildStore, BuildPool } from './build-store.mjs';
+import { createContentBuildStore, BuildPool } from './build-store.mjs';
+import { buildEnvironmentFiles, buildEnvironmentRoot } from './build-inputs.mjs';
+import { getKitAdapter } from './kit/index.mjs';
+import { configInputFiles, inputBytes, trackedHash } from './input-generation.mjs';
+import { canonicalBytes } from './impact-proof.mjs';
 import { sourceFacts } from './source-facts.mjs';
 import { sidecar } from './arch.mjs';
 import { loadImplementationMap, validateImplementationMap } from './implementation-map.mjs';
 import { createIndexStore, indexDigest } from './index-store.mjs';
-import { defaultStateDirectory } from '../hub/registry.mjs';
+import { defaultStateDirectory } from '../state-directory.mjs';
 import { sourceRelationships } from '../../public/relationships.js';
 import { entryTokenReachability } from './token-reachability.mjs';
 import { identityVersion } from './frame-identity.mjs';
@@ -34,54 +38,82 @@ export function tokenFacts(config) {
 }
 
 async function resolutionFiles(config, artifactDirectory) {
-  const files = [];
+  const files = new Set();
+  const seen = new Set();
   async function visit(directory) {
+    if (seen.has(directory)) return;
+    seen.add(directory);
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (['.git', '.adg', 'node_modules'].includes(entry.name)) continue;
       const file = path.join(directory, entry.name);
       if (file === config.output) continue;
       if (entry.isDirectory()) await visit(file);
-      else if (!(artifactDirectory && !path.relative(artifactDirectory, file).startsWith('..') && !path.isAbsolute(path.relative(artifactDirectory, file)) && /\.(?:png|json)$/.test(file))) files.push(path.relative(config.design, file));
+      else if (!(artifactDirectory && !path.relative(artifactDirectory, file).startsWith('..') && !path.isAbsolute(path.relative(artifactDirectory, file)) && /\.(?:png|json)$/.test(file))) {
+        const name = path.relative(config.design, file).split(path.sep).join('/');
+        files.add(entry.isSymbolicLink() ? JSON.stringify([name, await readlink(file),
+          await realpath(file).then(target => path.relative(config.design, target), () => null)]) : name);
+      }
     }
   }
   try { await visit(config.design); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   for (const dir of kitWatchDirectories(config)) {
     try { await visit(dir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  return files.sort();
+  return [...files].sort();
 }
 
-export async function openProjectIndex(config, { stateDirectory = defaultStateDirectory, persist = true, fresh = false, frameOrigins = false, artifactDirectory } = {}) {
+export async function openProjectIndex(config, { stateDirectory = defaultStateDirectory, persist = true, fresh = false,
+  persistBuilds = persist, frameOrigins = false, artifactDirectory, environmentRoot } = {}) {
   const inventory = discoverProject(config), root = await realpath(config.root), buildPromises = new Map();
+  const sources = new Set(inventory.tsx);
   const directory = path.join(stateDirectory, 'cache', indexDigest(root), 'index-v1');
   const shards = await createIndexStore({ directory, persist });
-  const buildDirectory = path.join(stateDirectory, 'cache', indexDigest(root), 'build');
+  const buildDirectory = path.join(stateDirectory, 'cache', 'content-build-v1');
   let storePromise, closed = false;
-  let freshPool;
-  const materializations = new Map();
-  const resolution = fresh ? await resolutionFiles(config, artifactDirectory) : null;
-  const physicalDesign = inventory.tsx.length ? await realpath(config.design) : null;
+  let freshPool, context, resolution;
+  const materializations = new Map(), readHashes = new Map();
+  const physicalDesign = inventory.tsx.length ? await realpath(config.design) : config.design;
+  const workerConfig = { root, design: physicalDesign, output: config.output, sources: config.sources,
+    ...(config.kit ? { kit: config.kit } : {}), vendorStateDirectory: stateDirectory,
+    environmentRoot: environmentRoot ?? buildEnvironmentRoot(root), allowLegacy: false, frameOrigins, proofInputs: true };
   const observedInputs = new Map(), requestedSources = new Set();
   const assertOpen = () => { if (closed) throw Error('Project index is closed.'); };
+  const designName = source => path.relative(config.design, path.join(config.root, source)).split(path.sep).join('/');
+  const hashFile = async file => trackedHash(await inputBytes(file));
+  async function buildContext() {
+    const environment = buildEnvironmentFiles(root, workerConfig.environmentRoot);
+    const resolverFiles = resolution.filter(name => /(?:^|\/)(?:package\.json|[jt]sconfig[^/]*\.json)$/.test(name))
+      .map(name => path.resolve(physicalDesign, name));
+    const inputs = [...new Set([...environment, ...resolverFiles, ...await configInputFiles(config)])].sort();
+    const files = await Promise.all(inputs.map(async file => [path.relative(root, file), await hashFile(file)]));
+    const adapter = getKitAdapter(config);
+    const installed = adapter?.vendorEnvironment({ ...config }, root, physicalDesign, workerConfig.environmentRoot);
+    return { installed, identity: canonicalBytes({ design: path.relative(root, physicalDesign), sources: config.sources,
+      check: config.check, kit: config.kit, diff: config.diff, frameOrigins, files, installed,
+      runtime: [process.version, process.platform, process.arch, Intl.DateTimeFormat().resolvedOptions().locale,
+        Intl.DateTimeFormat().resolvedOptions().timeZone] }) };
+
+  }
+  async function hashesFor(dependencies) {
+    return Object.fromEntries(await Promise.all(dependencies.map(name => {
+      if (!readHashes.has(name)) readHashes.set(name, hashFile(path.resolve(physicalDesign, name)));
+      return readHashes.get(name).then(hash => [name, hash]);
+    })));
+  }
+  if (fresh || persistBuilds) resolution = await resolutionFiles(config, artifactDirectory);
   async function getBuild(source) {
     assertOpen();
-    if (!inventory.tsx.includes(source)) throw Error(`Undiscovered TSX source ${source}.`);
+    if (!sources.has(source)) throw Error(`Undiscovered TSX source ${source}.`);
     requestedSources.add(source);
     if (!buildPromises.has(source)) buildPromises.set(source, (async () => {
-      let built;
-      if (!persist) {
-        const {buildSource}=await import('./build.mjs');
-        const snapshot = new Map();
-        built = await buildSource(config, path.join(config.root, source), { write: false, allowLegacy: false, snapshot });
-        const physicalDesign = await realpath(config.design).catch(() => config.design);
-        built.dependencyHashes = Object.fromEntries([...snapshot].map(([file, bytes]) => {
-          const base = (file === root || file.startsWith(root + path.sep) || file.startsWith(physicalDesign + path.sep)) ? physicalDesign : config.design;
-          return [path.relative(base, file).split(path.sep).join('/'), indexDigest(bytes === null ? 'missing\0' : Buffer.concat([Buffer.from('present\0'), bytes]))];
-        }));
-      } else {
-        storePromise ??= createBuildStore({ config: { ...config, sourceFiles: inventory.tsx }, cacheDirectory: buildDirectory });
-        built = await (await storePromise).get(path.relative(config.design, path.join(config.root, source)).split(path.sep).join('/'));
-      }
+      if (!persistBuilds) return materialize(source);
+      storePromise ??= (async () => {
+        const { identity, installed } = await buildContext();
+        context = identity;
+        return createContentBuildStore({ config: { ...workerConfig, vendorEnvironment: installed },
+          cacheDirectory: buildDirectory, context: [context, resolution], hashesFor });
+      })();
+      const built = await (await storePromise).get(designName(source));
       return observeDependencies(built);
     })().finally(() => buildPromises.delete(source)));
     return buildPromises.get(source);
@@ -95,12 +127,12 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
   }
   function materialize(source) {
     assertOpen();
-    if (!inventory.tsx.includes(source)) throw Error(`Undiscovered TSX source ${source}.`);
+    if (!sources.has(source)) throw Error(`Undiscovered TSX source ${source}.`);
     if (!materializations.has(source)) {
-      requestedSources.add(source); freshPool ??= new BuildPool();
-      materializations.set(source, freshPool.run({ config: { root, design: physicalDesign ?? config.design, output: config.output,
-        sources: config.sources, arch: config.arch, check: config.check, ...(config.kit ? { kit: config.kit } : {}), allowLegacy: false, frameOrigins },
-      name: path.relative(physicalDesign ?? config.design, path.join(root, source)).split(path.sep).join('/') }, new AbortController().signal).then(built => {
+      requestedSources.add(source);
+      const load = persistBuilds && fresh ? getBuild(source) : (freshPool ??= new BuildPool()).run(
+        { config: workerConfig, name: designName(source) }, new AbortController().signal);
+      materializations.set(source, load.then(built => {
         observeDependencies(built);
         for (const frame of built.frames) frame.document = theme => frameDocument(frame, theme, built.css);
         return built;
@@ -121,9 +153,11 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
     async releaseMaterializers() {
       // A finite frame query keeps the built bytes, not an idle compiler isolate during observation.
       const pool=freshPool;freshPool=undefined;await pool?.close();
+      if (storePromise) await (await storePromise).releaseWorkers();
     },
     async source(source, { tokens = false, fresh = false } = {}) {
       const built = fresh ? await materialize(source) : await getBuild(source);
+      if (fresh && built.facts) return tokens ? { ...built.facts, tokenDependencies: built.proofInputs } : built.facts;
       const inputs = fresh ? null : { source, build: built.inputHash ?? indexDigest(JSON.stringify({ ...built, frames: built.frames.map(({ document, ...frame }) => frame) })) };
       const facts = fresh ? sourceFacts(config, source, built) : await cached('source', inputs, () => sourceFacts(config, source, built));
       if (!tokens) return facts;
@@ -178,11 +212,10 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
     async verifyInputs() {
       if (JSON.stringify(discoverProject(config)) !== JSON.stringify(inventory)) throw new CliError('OWNER_INDEX_CHANGED', 'Design source inventory changed during query.');
       if (resolution && JSON.stringify(await resolutionFiles(config, artifactDirectory)) !== JSON.stringify(resolution)) throw new CliError('OWNER_INDEX_CHANGED', 'Design resolution inventory changed during query.');
-      for (const [name, hash] of observedInputs) {
-        let value;
-        try { value = indexDigest(Buffer.concat([Buffer.from('present\0'), await readFile(path.resolve(config.design, name))])); }
-        catch (error) { if (error.code !== 'ENOENT') throw error; value = indexDigest('missing\0'); }
-        if (value !== hash) throw new CliError('OWNER_INDEX_CHANGED', `Design dependency changed during query: ${name}.`);
+      if (context && (await buildContext()).identity !== context) throw new CliError('OWNER_INDEX_CHANGED', 'Build environment changed during query.');
+      const results = await Promise.all([...observedInputs].map(async ([name, hash]) => [name, hash, await hashFile(path.resolve(physicalDesign, name))]));
+      for (const [name, expected, actual] of results) {
+        if (expected !== actual) throw new CliError('OWNER_INDEX_CHANGED', `Design dependency changed during query: ${name}.`);
       }
     },
     async architecture(source) {

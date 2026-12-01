@@ -14,9 +14,8 @@ import { relatedSources } from '../../public/relationships.js';
 import { commandFailure, cleanup } from './results.mjs';
 import { indexDigest } from './index-store.mjs';
 import { groupImpactFrames, impactFrameCount } from './impact-output.mjs';
-import { canonicalBytes, capturePolicy, entryProjection, equalEntryProof, architectureProjection, equalProof } from './impact-proof.mjs';
+import { canonicalBytes, capturePolicy, entryProjection, equalEntryProof, sharedEntryProof, architectureProjection, equalProof } from './impact-proof.mjs';
 import { trackedHash, inputBytes as bytes, verifyInputGeneration } from './input-generation.mjs';
-import { createEligibilityChecker } from './impact-eligibility.mjs';
 
 const slash = name => name.split(path.sep).join('/');
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -46,7 +45,7 @@ function mappingBuild(facts) {
 /** Candidate queries and operation-local fresh-input proofs for exact Git endpoints. */
 export async function impact(config, values, { log = console.log, openIndex = openProjectIndex, prepareInputs = prepareImpactInputs, consume, tolerateSourceFailures = false } = {}) {
   const started = performance.now(), themes = themesFor(values);
-  const timings = { prepareMs: 0, indexMs: 0, materializeMs: 0, proofMs: 0, queryMs: 0, totalMs: 0 };
+  const timings = { prepareMs: 0, indexMs: 0, materializeMs: 0, proofMs: 0, queryMs: 0, generationMs: 0, totalMs: 0 };
   const timed = async (name, work) => { const start = performance.now(); try { return await work(); } finally { timings[name] += performance.now() - start; } };
   let inputs, data, primary;
   const views = [], warnings = [], tracked = new Map();
@@ -84,7 +83,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
     for (const [side, endpoint] of inputs ? [['before', inputs.before], ['after', inputs.after]] : [['after', { config, revision: null }]]) {
       const view = await timed('indexMs', async () => {
         const current = endpoint.config;
-        const index = await openIndex(current, { stateDirectory: values['state-dir'], persist: !inputs && !endpoint.revision, fresh: !!inputs,
+        const index = await openIndex(current, { stateDirectory: values['state-dir'], persist: !inputs && !endpoint.revision, fresh: !!inputs, persistBuilds: true, environmentRoot: endpoint.environmentRoot,
           artifactDirectory: side === 'after' && values['out-dir'] !== undefined ? path.resolve(current.root, values['out-dir']) : undefined });
         const view = { side, config: current, index, facts: new Map(), built: new Map(), architecture: new Map(),
           graph: null, routes: new Map(), tokens: null, map: null, configInputs: new Set(), resolved: canonicalBytes(current) };
@@ -97,7 +96,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
         view.motionBindingHits=new Set();
         view.tokenFile = path.join(current.design, 'tokens.css');
         await track(view.tokenFile); view.tokenBytes = await bytes(view.tokenFile);
-        if (inputs) for (const source of index.inventory.tsx) await track(path.join(current.root, source));
+        if (inputs) await Promise.all(index.inventory.tsx.map(source => track(path.join(current.root, source))));
         return view;
       });
       const { index, config: current } = view;
@@ -114,6 +113,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
           }
         }
       });
+      if (inputs) await timed('materializeMs', () => index.releaseMaterializers());
       await timed('indexMs', async () => {
         for (const source of index.inventory.tsx) {
           if (failed.has(source)) continue;
@@ -160,15 +160,12 @@ export async function impact(config, values, { log = console.log, openIndex = op
       rows = matchDiffFrames(allSources, previous.facts, current.facts, renames);
     } else rows = allSources.flatMap(source => current.facts.get(source).frames.map(frame => ({ source, frame: frame.name, status: 'current', matchKind: null, matchCandidates: [], before: null, after: frame })));
     data.coverage.expectedRows = rows.length * themes.length;
-    const eligibility = createEligibilityChecker();
-    const entryChecks = new Map(), projections = new Map();
+    const projections = new Map();
+    const policyBefore = previous && capturePolicy(previous.config), policyAfter = capturePolicy(current.config);
+    const samePolicy = previous && canonicalBytes(policyBefore) === canonicalBytes(policyAfter);
     const projection = (view, built, frame, theme, reach) => {
-      if (!projections.has(built)) projections.set(built, entryProjection(built, capturePolicy(view.config)));
+      if (!projections.has(built)) projections.set(built, entryProjection(built, view === previous ? policyBefore : policyAfter));
       return projections.get(built)(frame, theme, reach);
-    };
-    const eligible = (built, frame, theme) => {
-      if (!entryChecks.has(built)) entryChecks.set(built, eligibility.withCss(built.css.replace(/<\/style/gi, '<\\/style')));
-      return entryChecks.get(built)(frame.html);
     };
     const assessments = new Map();
     const requiredParents = new Set(rows.filter(row => row.status === 'added' && row.after.parent).map(row => JSON.stringify([row.after.parent.source, row.after.parent.frame])));
@@ -341,12 +338,19 @@ export async function impact(config, values, { log = console.log, openIndex = op
             } else {
               const builtBefore = previous.built.get(row.source), builtAfter = current.built.get(row.source);
               const before = builtBefore.frames.find(frame => frame.name === row.frame), after = builtAfter.frames.find(frame => frame.name === row.frame);
-              result.unassessedReasons = [...new Set([...eligible(builtBefore, before, theme), ...eligible(builtAfter, after, theme)])].sort(compare);
+              const proofBefore = builtBefore.proofInputs.find(item => item.frame === row.frame);
+              const proofAfter = builtAfter.proofInputs.find(item => item.frame === row.frame);
+              const reachBefore = proofBefore.themes.find(item => item.theme === theme);
+              const reachAfter = proofAfter.themes.find(item => item.theme === theme);
+              const shared = samePolicy && builtBefore.impactDynamic === false && builtAfter.impactDynamic === false &&
+                builtBefore.inputHash && builtBefore.inputHash === builtAfter.inputHash &&
+                builtBefore.proofHash && builtBefore.proofHash === builtAfter.proofHash;
+              result.unassessedReasons = shared ? proofBefore.reasons :
+                [...new Set([...proofBefore.reasons, ...proofAfter.reasons])].sort(compare);
               if (!result.unassessedReasons.length) {
-                const reach = (view, frame) => view.facts.get(row.source).tokenDependencies.find(item => item.frame === frame.name).themes.find(item => item.theme === theme);
-                const left = projection(previous, builtBefore, before, theme, reach(previous, before));
-                const right = projection(current, builtAfter, after, theme, reach(current, after));
-                result.proof = equalEntryProof(left, right, values.explain);
+                if (shared) result.proof = sharedEntryProof(builtBefore, before, theme, policyBefore, reachBefore, values.explain);
+                else result.proof = equalEntryProof(projection(previous, builtBefore, before, theme, reachBefore),
+                  projection(current, builtAfter, after, theme, reachAfter), values.explain);
               }
             }
             if (result.proof && !requiredParents.has(JSON.stringify([row.source, row.frame]))) result.disposition = 'proven_unaffected';
@@ -377,7 +381,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
 
     if (consume) await consume({ views, rows, assessments, inputs, data, motionIds:new Set(motion.map(r=>r.id)) });
   } catch (cause) {
-    if (inputs) { try { await verifyGeneration(); } catch (changed) { cause = changed; } }
+    if (inputs) { try { await timed('generationMs', verifyGeneration); } catch (changed) { cause = changed; } }
     if (cause.code === 'OWNER_INDEX_CHANGED') cause = new CliError('IMPACT_INPUT_CHANGED', cause.message, { cause });
     if (inputs) { cause.message = inputs.translate(cause.message); if (cause.context) cause.context = inputs.translate(cause.context); }
     primary = data ? commandFailure(cause, data, warnings) : cause;
@@ -386,7 +390,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
       try { await cleanup(() => view.index.close(), primary); } catch (cause) { primary = data ? commandFailure(cause, data, warnings) : cause; }
     }
     if (!primary) {
-      try { await verifyGeneration(); data.coverage.proofComplete = !!inputs && !data.failures.length; }
+      try { await timed('generationMs', verifyGeneration); data.coverage.proofComplete = !!inputs && !data.failures.length; }
       catch (cause) {
         if (cause.code === 'OWNER_INDEX_CHANGED') cause = new CliError('IMPACT_INPUT_CHANGED', cause.message, { cause });
         if (inputs) cause.message = inputs.translate(cause.message);

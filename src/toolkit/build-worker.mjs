@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { captureFrameOrigins } from './runtime.mjs';
+import { releaseVendorLeases } from './kit/vendor.mjs';
 import { buildSource } from './build.mjs';
+import { entryTokenReachability } from './token-reachability.mjs';
+import { createEligibilityChecker } from './impact-eligibility.mjs';
+import { frameDocument } from './frame-document.mjs';
+import { sourceFacts } from './source-facts.mjs';
 import { createArchBrowser } from './arch-browser.mjs';
 
 const archBrowser = createArchBrowser();
@@ -12,7 +17,7 @@ let shuttingDown = false;
 parentPort.on('message', async ({ id, config, name, type }) => {
   if (type === 'shutdown') {
     shuttingDown = true;
-    try { await archBrowser.close(); }
+    try { await Promise.all([archBrowser.close(), releaseVendorLeases()]); }
     finally { parentPort.postMessage({type:'closed'}); parentPort.close(); }
     return;
   }
@@ -40,10 +45,23 @@ parentPort.on('message', async ({ id, config, name, type }) => {
       if (bytes === undefined) throw Error(`Missing snapshot bytes for dependency ${name}`);
       return [name,createHash('sha256').update(bytes===null?'missing\0':'present\0').update(bytes??'').digest('hex')];
     }));
-    if (!shuttingDown) parentPort.postMessage({ id, result: { ...(built.observationDynamic?{observationDynamic:true}:{}), frames, parts: built.parts ?? [], css: built.css,
+    let proofInputs, facts, proofHash;
+    if (config.proofInputs) {
+      const eligible = createEligibilityChecker().withCss(built.css.replace(/<\/style/gi, '<\\/style'));
+      const scan = entryTokenReachability((built.cssBeforeTokens + built.cssAfterTokens).replace(/<\/style/gi, '<\\/style'), built.tokenCss);
+      proofInputs = frames.map(frame => {
+        const reach = scan(frameDocument(frame, 'light', ''));
+        return { frame: frame.name, reasons: eligible(frame.html),
+          themes: ['light', 'dark'].map(theme => ({ theme, ...reach(theme) })) };
+      });
+      proofHash = createHash('sha256').update(JSON.stringify([built.css, built.cssBeforeTokens, built.tokenCss, built.cssAfterTokens, frames])).digest('hex');
+      const source = path.relative(config.root, path.join(config.design, name)).split(path.sep).join('/');
+      facts = sourceFacts(config, source, { ...built, frames, dependencies });
+    }
+    if (!shuttingDown) parentPort.postMessage({ id, result: { ...(built.observationDynamic?{observationDynamic:true}:{}), frames, ...(proofInputs ? { proofInputs, facts, proofHash, impactDynamic: built.impactDynamic } : {}), parts: built.parts ?? [], css: built.css,
       ...(built.tokenCss !== undefined ? { tokenCss: built.tokenCss, cssWithoutTokens: built.cssWithoutTokens,
         cssBeforeTokens: built.cssBeforeTokens, cssAfterTokens: built.cssAfterTokens } : {}),
-      ...(config.overlay?{baseBlob:built.baseBlob}:{}), imports: built.imports, dependencies, dependencyHashes }, heapBytes: process.memoryUsage().heapUsed });
+      ...(config.overlay?{baseBlob:built.baseBlob}:{}), imports: built.imports, dependencies, dependencyHashes }, esm: built.esm, heapBytes: process.memoryUsage().heapUsed });
   } catch (error) {
     const diagnostics=error.errors ?? error.cause?.errors ?? [];
     // esbuild's onLoad error keeps transform diagnostics under detail.errors.

@@ -121,11 +121,11 @@ function validateKey(key) {
   }
 }
 
-export function createDesignJsxRuntime(React, realJsxRuntime, realJsxDevRuntime) {
+export function createDesignJsxRuntime(React, realJsxRuntime) {
   const ownedWrappers = new WeakMap();
   const realJsx = realJsxRuntime.jsx ?? realJsxRuntime.default?.jsx;
   const realJsxs = realJsxRuntime.jsxs ?? realJsxRuntime.default?.jsxs ?? realJsx;
-  const realJsxDev = realJsxDevRuntime?.jsxDEV ?? realJsxDevRuntime?.default?.jsxDEV ?? realJsx;
+  const realJsxDev = (type, props, key, isStatic) => (isStatic ? realJsxs : realJsx)(type, props, key);
   const Fragment = React.Fragment ?? realJsxRuntime.Fragment;
 
   function getOwnedWrapper(type, owner) {
@@ -222,11 +222,11 @@ function injectKitMarker(props) {
   return { ...props, 'data-adg-kit': '' };
 }
 
-export function createKitJsxRuntime(realJsxRuntime, realJsxDevRuntime) {
+export function createKitJsxRuntime(realJsxRuntime) {
   const realJsx = realJsxRuntime.jsx ?? realJsxRuntime.default?.jsx;
   const realJsxs = realJsxRuntime.jsxs ?? realJsxRuntime.default?.jsxs ?? realJsx;
-  const realJsxDev = realJsxDevRuntime?.jsxDEV ?? realJsxDevRuntime?.default?.jsxDEV ?? realJsx;
-  const Fragment = realJsxRuntime.Fragment ?? realJsxDevRuntime?.Fragment;
+  const realJsxDev = (type, props, key, isStatic) => (isStatic ? realJsxs : realJsx)(type, props, key);
+  const Fragment = realJsxRuntime.Fragment;
 
   return {
     Fragment,

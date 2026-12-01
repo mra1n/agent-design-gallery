@@ -542,3 +542,17 @@ test('shared source transforms preserve documents and invalidate changed exports
   assert.match(edited.frames[0].html,/&quot;export&quot;:&quot;Changed&quot;/);
   assert.doesNotMatch(edited.frames[0].html,/&quot;export&quot;:&quot;Named&quot;/);
 });
+
+test('Contract: source evaluation preserves CommonJS exports and top-level await', async t => {
+  const config = await project(t), name = path.join(config.design, 'components/module.tsx');
+  for (const [source, expected, esm] of [
+    [`import {Frame} from 'adg'; module.exports = () => <Frame name="sample"><div>CommonJS</div></Frame>;`, 'CommonJS', true],
+    [`import {Frame} from 'adg'; const label = await Promise.resolve('Awaited'); export default () => <Frame name="sample"><div>{label}</div></Frame>;`, 'Awaited', true],
+    [`import {Frame} from 'adg'; export default () => <Frame name="sample"><div>Plain</div></Frame>;`, 'Plain', false],
+  ]) {
+    writeFileSync(name, source);
+    const built = await buildSource(config, name, { write: false });
+    assert.equal(built.frames[0].html, '<div>' + expected + '</div>');
+    assert.equal(built.esm, esm);
+  }
+});

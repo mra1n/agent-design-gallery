@@ -236,19 +236,26 @@ selective check leaves it `not_checked`, while ordinary check still reports it.
 
 ## Planner cost and proof limits
 
-The shared project index supplies dependency graphs, emitted occurrences, mappings and token facts.
-Git operations materialize every TSX entry on both endpoints once, through the existing build pool.
-Transform reuse is allowed; executed payloads and proof verdicts are never reused across operations.
-CSS identifier decoding and CSS eligibility run once per entry/side; only frame markup is scanned
-per frame. Exact shared-style/markup segments preserve whole-projection byte equality. Digests are
-explanation/index keys, never equality evidence. See the [proof rule](architecture.md#impact-proofs-and-selection).
+The common finite TSX cache serves Git impact, review, selective commands and read-only check.
+A cold endpoint can populate a deterministic closure for another checkout of the same inputs.
+A warm hit loads compiled output, source facts, eligibility and token reachability. A build worker
+scans shared CSS once and markup once per frame on a miss. Same-entry equality still requires
+matching capture policy, and explained proofs retain the digest of the whole projection.
 
-`materializeMs` measures fresh build/execution. `proofMs` measures eligibility and exact projection
-comparison; token/source collection also appears in `indexMs`. Consumer `impactMs` includes planning
-and final validation, `workMs` includes the consuming command and cleanup, and diff retains capture,
-compare and write phases. These intervals have different boundaries: do not add nested timings or
-claim planner time as capture time. Query totals include CLI-owned operation work; wall time also
-includes process startup and output handling.
+`prepareMs` covers Git endpoints, including revision-tree lookup or extraction. `materializeMs`
+covers cache validation, loads, misses and worker cleanup. `indexMs` includes source discovery and
+candidate fact assembly. `proofMs` covers frame-pair eligibility decisions and equality.
+`generationMs` inside the phase timings measures final input validation. Review's top-level
+`generationMs` covers the complete review operation, including writing its artifact. Consumer
+`impactMs` includes planning and final validation, `workMs` includes the consuming command and
+cleanup, and diff retains capture, compare and write phases. These intervals overlap where a
+consumer reports nested timings. Wall time also includes startup and output handling.
+
+For CLI cold/warm pairs, set `ADG_STATE_DIR` to an empty disposable directory for the cold run
+and reuse it for the next invocation. `ADG_PERF_LOG` records one `build-worker` span per attempt and
+one `build-worker-recycle` event per routine retirement. Capture command stderr separately from
+the resource monitor's output when counting warning bytes. Compare the same checkout and source
+hashes before drawing conclusions about rendering parity.
 
 Selective rendering saves only the capture/comparison work actually omitted. A global change can
 retain every frame and add planner overhead. Entry-wide generated CSS can widen a shared component's
@@ -256,7 +263,7 @@ render set beyond its emitted occurrences. Architecture conservatively includes 
 sheet. Hypothetical token candidates assume unchanged Tailwind classification; only actual Git input
 comparison can establish skips after a classification change.
 
-Proofs require fresh eligible materialized-input equality and final generation validation. Time and
+Proofs require eligible materialized-input equality and current generation validation. Time and
 randomness are evaluated again; external resources or script-capable documents require rendering.
 Fonts, rasterization and allowed animation/media/canvas behavior retain ordinary diff's shared-context
 assumptions. A proof is not a persisted visual receipt or a completed check. Reports carry descriptive

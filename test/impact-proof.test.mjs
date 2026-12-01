@@ -194,3 +194,44 @@ test('entry-level scans and segmented comparison preserve the original fixture p
     }
   } finally { await index.close(); }
 });
+
+test('Contract: portable deterministic build entries validate closure, resolution, config, lockfile, and origin mode', async t => {
+  const source = `import {Frame} from 'adg'; import {label} from '../fixtures/value';
+export default()=> <Frame name="a"><div>{label}</div></Frame>;`;
+  const f = await fixture(t, source);
+  await f.put('design/fixtures/value.js', 'export const label = "old";');
+  await f.put('design/components/clock.tsx', `import {Frame} from 'adg';const random=Math['random'];const first=/a'b/; const now=Date['now']();
+export default()=> <Frame name="clock"><div>{now + ':' + random()}</div></Frame>;`);
+  await f.put('package-lock.json', '{"lockfileVersion":3}');
+  f.git('add', '.'); f.git('commit', '-qm', 'add inputs');
+  const builds = [];
+  async function run() {
+    builds.length = 0;
+    return impact(f.config, { ...f.values, explain: true }, { consume: async ({ views }) => {
+      for (const view of views) builds.push((await view.index.stats()).builds.attempts);
+    } });
+  }
+  assert.equal((await run()).data.coverage.provenRows, 2);
+  assert.deepEqual(builds, [2, 1], 'static entry builds once across both cold endpoints');
+  assert.equal((await run()).data.coverage.renderRows, 2);
+  assert.deepEqual(builds, [1, 1], 'clock still executes on both warm endpoints');
+  await f.put('design/fixtures/value.js', 'export const label = "edited";');
+  assert.equal((await run()).data.coverage.renderRows, 4);
+  assert.deepEqual(builds, [1, 2], 'same source bytes with changed dependency');
+  await f.put('design/fixtures/value.ts', 'export const label = "shadow";');
+  assert.equal((await run()).data.coverage.renderRows, 4);
+  assert.deepEqual(builds, [1, 2], 'new higher-priority resolution target');
+  await f.put('package-lock.json', '{"lockfileVersion":3,"name":"edited"}');
+  await run();
+  assert.deepEqual(builds, [1, 2], 'lockfile must separate otherwise identical closures');
+  await f.put('adg.config.mjs', 'export default { check: { strictLayers: true } };');
+  f.config = await loadConfig(f.root);
+  await run();
+  assert.deepEqual(builds, [1, 2], 'resolved config separates builds');
+  const index = await openProjectIndex(f.config, { stateDirectory: f.state, fresh: true, frameOrigins: true });
+  try {
+    const built = await index.materialize('design/components/a.tsx');
+    assert.equal(built.frames[0].declaration.source, 'design/components/a.tsx');
+    assert.equal((await index.stats()).builds.attempts, 1);
+  } finally { await index.close(); }
+});

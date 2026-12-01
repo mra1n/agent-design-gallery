@@ -1,10 +1,14 @@
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isMainThread, threadId } from 'node:worker_threads';
+import { defaultStateDirectory } from '../../state-directory.mjs';
+import { openCachedDirectory } from '../directory-cache.mjs';
+import { dynamicDefines, observeBuildReads } from '../dynamic-reads.mjs';
+import { installedBuildInputs } from '../build-inputs.mjs';
 
 // Allowed kit packages are bundled into a split ESM vendor build instead of
 // into every source bundle. Each source bundle reads them through
@@ -12,7 +16,7 @@ import { isMainThread, threadId } from 'node:worker_threads';
 // need no static linking and every package keeps the kit boundary rewrites
 // applied by the source bundler. Package modules are therefore evaluated once
 // per thread and generation, like React itself. Build output is shared by the
-// threads of one process through a content-addressed directory.
+// threads of one process and commands through a leased, content-addressed directory.
 
 export const VENDOR_GLOBAL = '__adgKitVendor';
 export const VENDOR_GENERATION_TOKEN = '__ADG_KIT_VENDOR_GENERATION__';
@@ -20,7 +24,7 @@ export const VENDOR_GENERATION_TOKEN = '__ADG_KIT_VENDOR_GENERATION__';
 const vendorRoot = path.join(tmpdir(), 'adg-kit-vendor');
 const processDirectory = path.join(vendorRoot, String(process.pid));
 const vendors = new Map();
-const generations = new Map();
+const generations = new Map(), leases = new Map();
 let nextGeneration = 0, prepared = false;
 
 globalThis[VENDOR_GLOBAL] ??= (generation, specifier) => {
@@ -31,7 +35,13 @@ globalThis[VENDOR_GLOBAL] ??= (generation, specifier) => {
 
 /** Remove the vendor builds created by this process. */
 export function removeProcessVendors() {
+  for (const file of leases.keys()) rmSync(file, { force: true });
   rmSync(processDirectory, { recursive: true, force: true });
+}
+
+export async function releaseVendorLeases() {
+  await Promise.all([...leases.values()].map(close => close()));
+  leases.clear();
 }
 // Worker threads end before the process; the main thread owns cleanup.
 if (isMainThread) process.once('exit', removeProcessVendors);
@@ -54,16 +64,14 @@ function prepare() {
 
 export class VendorUnavailable extends Error {}
 
-async function buildVendor(list, { plugin, resolveDir, key }) {
-  const directory = path.join(processDirectory, createHash('sha256').update(JSON.stringify([key, list])).digest('hex').slice(0, 24));
-  const manifest = path.join(directory, 'manifest.json');
-  if (existsSync(manifest)) return { directory, ...JSON.parse(readFileSync(manifest, 'utf8')) };
-  const staging = `${directory}.${threadId}.${randomUUID()}`;
-  mkdirSync(staging, { recursive: true });
-  try {
+async function buildVendor(list, { plugin, resolveDir, key, stateDirectory }) {
+  const packages = installedBuildInputs(resolveDir, list);
+  const hash = createHash('sha256').update(JSON.stringify([key, list, packages])).digest('hex');
+  const buildInto = async staging => {
     const result = await build({
       entryPoints: list.map((specifier, index) => ({ in: `adg-vendor-entry:${specifier}`, out: `entry-${index}` })),
       bundle: true, splitting: true, format: 'esm', platform: 'node', outdir: staging,
+      define: { ...dynamicDefines, 'process.env.NODE_ENV': '"production"' },
       outExtension: { '.js': '.mjs' }, write: true, metafile: true, logLevel: 'silent',
       plugins: [{
         name: 'adg-kit-vendor-entry',
@@ -75,28 +83,20 @@ async function buildVendor(list, { plugin, resolveDir, key }) {
         },
       }, plugin],
     });
-    // Record each entry's chunk closure by file name for the observation hint.
     const outputs = Object.fromEntries(Object.entries(result.metafile.outputs).map(([file, output]) => [path.basename(file),
       output.imports.filter(item => !item.external).map(item => path.basename(item.path))]));
-    const data = { list, outputs };
-    writeFileSyncAtomic(path.join(staging, 'manifest.json'), JSON.stringify(data));
-    try { renameSync(staging, directory); }
-    catch (error) {
-      // Another thread published the same build first.
-      if (!existsSync(manifest)) throw error;
-      rmSync(staging, { recursive: true, force: true });
-    }
-    return { directory, ...JSON.parse(readFileSync(manifest, 'utf8')) };
-  } catch (error) {
-    rmSync(staging, { recursive: true, force: true });
-    throw error;
+    writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify({ list, outputs }));
+  };
+  const root = path.join(stateDirectory ?? defaultStateDirectory, 'cache', 'kit-vendor-v1');
+  let lease;
+  try { lease = await openCachedDirectory(root, hash, 24, buildInto); }
+  catch (error) {
+    if (!['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'ENOTDIR', 'EEXIST', 'CACHE_EVICTED'].includes(error.code)) throw error;
+    prepare();
+    lease = await openCachedDirectory(processDirectory, hash, 24, buildInto);
   }
-}
-
-function writeFileSyncAtomic(file, text) {
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, text);
-  renameSync(temporary, file);
+  leases.set(lease.file, lease.close);
+  return { ...lease, ...JSON.parse(readFileSync(path.join(lease.directory, 'manifest.json'), 'utf8')) };
 }
 
 /**
@@ -105,22 +105,22 @@ function writeFileSyncAtomic(file, text) {
  * generation usually covers every source. `plugin` rewrites React imports
  * inside packages exactly as the source bundler does.
  */
-export async function loadVendor(key, specifiers, { plugin, resolveDir, dynamic, seed = () => [] }) {
+export async function loadVendor(key, specifiers, { plugin, resolveDir, dynamic, stateDirectory, seed = () => [] }) {
   let vendor = vendors.get(key);
   if (!vendor) vendors.set(key, vendor = { specifiers: new Set(), generation: null, failed: new Set(), seeded: false, pending: Promise.resolve() });
   const run = vendor.pending.then(async () => {
     if (vendor.generation !== null && specifiers.every(specifier => vendor.specifiers.has(specifier))) return;
     if (specifiers.some(specifier => vendor.failed.has(specifier))) throw new VendorUnavailable('A kit package could not be added to the vendor build.');
-    prepare();
+    const options = { plugin, resolveDir, key, stateDirectory };
     const required = [...new Set([...vendor.specifiers, ...specifiers])].sort();
     let built;
     if (!vendor.seeded) {
       vendor.seeded = true;
       const seeded = [...new Set([...required, ...seed()])].sort();
       // A seed that cannot be bundled (types-only or non-JS entry) must not block required packages.
-      if (seeded.length > required.length) built = await buildVendor(seeded, { plugin, resolveDir, key }).catch(() => null);
+      if (seeded.length > required.length) built = await buildVendor(seeded, options).catch(() => null);
     }
-    try { built ??= await buildVendor(required, { plugin, resolveDir, key }); }
+    try { built ??= await buildVendor(required, options); }
     catch (error) {
       // Avoid rebuilding the same failing union for every later source.
       for (const specifier of specifiers) if (!vendor.specifiers.has(specifier)) vendor.failed.add(specifier);
@@ -133,21 +133,31 @@ export async function loadVendor(key, specifiers, { plugin, resolveDir, dynamic,
       for (const item of built.outputs[file] ?? []) closure(item, seen);
       return seen;
     };
-    const texts = new Map(), modules = new Map(), dynamicSpecifiers = new Set();
+    const texts = new Map(), modules = new Map(), dynamicSpecifiers = new Set(), initialized = new Set();
+    const initializedChunks = new Set(), closures = new Map();
     const read = file => { if (!texts.has(file)) texts.set(file, dynamic(readFileSync(path.join(built.directory, file), 'utf8'))); return texts.get(file); };
     for (const [index, specifier] of built.list.entries()) {
       const entry = `entry-${index}.mjs`;
-      const namespace = (await import(pathToFileURL(path.join(built.directory, entry)).href)).default;
-      // Keep ESM semantics for default imports: `default` is the package's own default export.
-      modules.set(specifier, Object.assign(Object.create(null), namespace, { __esModule: true }));
-      if ([...closure(entry)].some(read)) dynamicSpecifiers.add(specifier);
+      const { value, dynamic: evaluated } = await observeBuildReads(async () =>
+        (await import(pathToFileURL(path.join(built.directory, entry)).href)).default);
+      modules.set(specifier, Object.assign(Object.create(null), value, { __esModule: true }));
+      const files = [...closure(entry)].filter(read);
+      closures.set(specifier, files);
+      if (files.length) dynamicSpecifiers.add(specifier);
+      if (evaluated) {
+        initialized.add(specifier);
+        for (const file of files) initializedChunks.add(file);
+      }
     }
+    for (const [specifier, files] of closures) if (files.some(file => initializedChunks.has(file))) initialized.add(specifier);
     generations.set(generation, modules);
     vendor.specifiers = new Set(built.list);
+    vendor.initialized = initialized;
     vendor.generation = generation;
     vendor.dynamic = dynamicSpecifiers;
   });
   vendor.pending = run.catch(() => {});
   await run;
-  return { generation: vendor.generation, dynamic: specifiers.some(specifier => vendor.dynamic.has(specifier)) };
+  return { generation: vendor.generation, dynamic: specifiers.some(specifier => vendor.dynamic.has(specifier)),
+    initialized: specifiers.some(specifier => vendor.initialized.has(specifier)) };
 }

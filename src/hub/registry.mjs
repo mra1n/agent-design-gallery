@@ -8,8 +8,10 @@ import { configFile, loadConfig, VERSION, requireMigration, legacyConfigFile } f
 import { listSources, archFiles } from '../toolkit/project.mjs';
 import { CliError } from '../cli-output.mjs';
 
+import { defaultStateDirectory } from '../state-directory.mjs';
+export { defaultStateDirectory } from '../state-directory.mjs';
+
 const exec = promisify(execFile);
-export const defaultStateDirectory = path.join(os.homedir(), '.agent-design-gallery');
 const canonical = async (directory, cwd = process.cwd()) => {
   try { return await realpath(path.resolve(cwd, directory.replace(/^~(?=$|[\\/])/, os.homedir()))); }
   catch (error) {
