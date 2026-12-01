@@ -415,7 +415,7 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
             }
             compared.push(result);
           } catch (error) { failure = error; throw error; }
-          finally { if (pair && !pooledPage) await cleanup(() => pair.page.close(), failure); }
+          finally { if (pair && pair.page !== pooledPage) await cleanup(() => pair.page.close(), failure); }
         }
         const moved = row.previousSource && compared.every(item => revisionReasons(item).length === 0);
         if (moved) row.status = 'moved';
