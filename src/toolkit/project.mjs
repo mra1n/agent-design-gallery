@@ -189,13 +189,11 @@ export function rejectLegacy(config, files) {
   }
 }
 export function selectSources(config, args = [], { write = true, additional = [] } = {}) {
-  if (write && (!args.length || args.some(arg=>!arg.endsWith('.mmd')))) refreshTypes(config);
   if (!args.length) rejectLegacy(config);
   const directories = sourceDirectories(config);
   readGroups(config.design, directories);
   const sources = [...new Set([...listSources(config.design, directories), ...archFiles(config.arch), ...additional])];
-  if (!args.length) return sources;
-  return args.map(arg => {
+  const selected = !args.length ? sources : args.map(arg => {
     const fromRoot = path.resolve(config.root, arg);
     if(path.isAbsolute(arg)) {
       const root=realpathSync(config.root),file=existsSync(arg)?realpathSync(arg):path.resolve(arg);
@@ -211,6 +209,8 @@ export function selectSources(config, args = [], { write = true, additional = []
     if (!sources.includes(file)) throw new CliError('SOURCE_NOT_FOUND', `Invalid source ${arg}; name a discovered .mmd file or a TSX file directly in ${directories.map(name => path.join(config.design, name) + '/').join(', ')}`);
     return file;
   });
+  if (write && existsSync(config.design) && (selected.some(file => !file.endsWith('.mmd')) || (!args.length && existsSync(path.join(config.design, 'tokens.css'))))) refreshTypes(config);
+  return selected;
 }
 export const relative = (config, file, paths = path) => paths.relative(config.root, file).split(paths.sep).join('/');
 export function loadTokens(config) {

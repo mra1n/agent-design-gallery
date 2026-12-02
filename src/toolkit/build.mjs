@@ -1,6 +1,6 @@
 import { build, transform } from 'esbuild';
 import { compile } from 'tailwindcss';
-import { statSync, readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, statSync, readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -93,7 +93,6 @@ export async function buildSource(config, file, options = {}) {
 }
 async function buildDesignSource(config, file, { write = true, allowLegacy = true, snapshot, browser, files, framesOnly = false, bundlePackages = false } = {}) {
   if (file.endsWith('.mmd')) return (await import('./arch.mjs')).buildArch(config,file,{snapshot,browser});
-  if (write) refreshTypes(config);
   const read = (name, encoding) => {
     if (files) return files.read(name, encoding);
     if (!snapshot) return readFileSync(name, encoding);
@@ -103,6 +102,7 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
   };
   file = files ? path.resolve(file) : realpathSync(file);
   const base = files ? path.resolve(config.design) : realpathSync(config.design), dependencies = new Set();
+  if (write && existsSync(config.design)) refreshTypes(config);
   const imports = new Set(), sources = sourceDirectories(config);
   const adapter = getKitAdapter(config);
   const extraCss = [];
