@@ -540,7 +540,7 @@ export function createComments({
   }
 
   function dismiss() {
-    const closedMenu = card?.closeMenu();
+    const closedMenu = card?.closeMenu() ?? false;
     const closedCard = closeThread(false);
     const closedDraft = draft && !draft.editor.pending() && !draft.editor.field.value.trim() ? closeDraft(false) : false;
     if (closedMenu || closedCard || closedDraft) {

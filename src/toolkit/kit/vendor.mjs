@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,7 +25,7 @@ globalThis[VENDOR_GLOBAL] ??= (generation, specifier) => {
   return modules.get(specifier);
 };
 
-export function removeProcessVendors() {
+function removeProcessVendors() {
   for (const file of leases.keys()) rmSync(file, { force: true });
   rmSync(processDirectory, { recursive: true, force: true });
 }

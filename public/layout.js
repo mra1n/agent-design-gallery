@@ -4,7 +4,7 @@ function bounds(boxes) {
   return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y };
 }
 
-export const boardGeometry = Object.freeze({
+const boardGeometry = Object.freeze({
   width: 1680, side: 80, top: 64, bottom: 80,
   label: 280, sectionGap: 56, sectionPadding: 48,
   columns: 12, columnGap: 24, rowGap: 32,

@@ -99,7 +99,6 @@ function applyDelta(baseline,delta){
 }
 const rowId=e=>Array.isArray(e)?e[0]:e.id??e.element+'/text-'+e.slot;
 
-export const elementColumns=['id','tag','children','style','geometry','extra'];
 function packScene(scene,data){
   const svg=svgSlots(scene,data.tables);
   const pack=e=>{const {id,tag,children,style,geometry,parent,...extra}=e;

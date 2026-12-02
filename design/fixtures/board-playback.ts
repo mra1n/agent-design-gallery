@@ -1,4 +1,3 @@
-// Captured moments on the project switcher route.
 export const playerMoments = [
   ['at-rest', 'The picker is ready for playback with Hotspots off.'],
   ['hotspots', 'Hotspots stays on across transitions. Labels sit outside their targets.'],

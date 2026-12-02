@@ -30,7 +30,7 @@ function fastColor(input) {
   return rgba[3] ? rgba : [0, 0, 0, 0];
 }
 
-export function absoluteColor(input) {
+function absoluteColor(input) {
   return typeof input === 'string' && !!input.trim() && !/\b(?:var|env|light-dark)\s*\(|\bfrom\b|\b(?:currentcolor|inherit|initial|unset|revert(?:-layer)?|canvas(?:text)?|accentcolor(?:text)?|activetext|button(?:border|face|text)|field(?:text)?|graytext|highlight(?:text)?|linktext|mark(?:text)?|selecteditem(?:text)?|visitedtext)\b/i.test(input);
 }
 

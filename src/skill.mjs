@@ -33,7 +33,7 @@ function parseFrontmatter(markdown) {
   return { name: fields.name || null, description: fields.description || '' };
 }
 
-export function listBundledSkills({ skillsRoot = defaultSkillsRoot } = {}) {
+function listBundledSkills({ skillsRoot = defaultSkillsRoot } = {}) {
   if (!existsSync(skillsRoot)) {
     throw new CliError('IO_FAILED', `Bundled skills directory not found at ${skillsRoot}.`);
   }

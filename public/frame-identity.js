@@ -48,7 +48,7 @@ function sha256Hex(value) {
   return [h0, h1, h2, h3, h4, h5, h6, h7].map(v => v.toString(16).padStart(8, '0')).join('');
 }
 
-export const identityVersion = 1;
+const identityVersion = 1;
 const digest = value => sha256Hex(value).slice(0, 24);
 const normalize = value => value.normalize('NFC').replace(/\p{White_Space}+/gu, ' ').trim();
 const namingAttributes = new Set(['id', 'data-part', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby']);
@@ -59,7 +59,7 @@ const additionalCommentRoles = new Map(Object.entries({
   progress: 'progressbar', summary: 'button', table: 'table', td: 'cell', th: 'columnheader', tr: 'row', ul: 'list',
 }));
 
-export function identityNode(node, path, parentPath, owners, styleFor) {
+function identityNode(node, path, parentPath, owners, styleFor) {
   const attributes = {};
   for (const name of ['id', 'data-part', 'data-adg-id', 'role', 'aria-label', 'aria-labelledby', 'aria-describedby']) {
     if (node.hasAttribute(name)) attributes[name] = node.getAttribute(name);
@@ -90,7 +90,7 @@ export function identityNode(node, path, parentPath, owners, styleFor) {
   };
 }
 
-export function elementIdentities(nodes, { source, frame }, { hash = digest } = {}) {
+function elementIdentities(nodes, { source, frame }, { hash = digest } = {}) {
   const children = new Map(nodes.map(n => [n.path, []])), byPath = new Map(nodes.map(n => [n.path, n]));
   for (const n of nodes) children.get(n.parentPath)?.push(n);
   const result = new Map(), seen = new Map(), rootScope = JSON.stringify([identityVersion, source, frame]);

@@ -1,12 +1,12 @@
-import { readFileSync, existsSync, globSync, statSync } from 'node:fs';
+import { readFileSync, globSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse, render } from 'pele';
 import { parseTokens } from './tokens.mjs';
 import { launch, browserTask } from './browser.mjs';
 import { cleanup } from './results.mjs';
 
-export const phases = ['progress', 'waiting', 'done', 'stopped', 'uncertain'];
-export const marks = ['experimental', 'temporary', 'gap'];
+const phases = ['progress', 'waiting', 'done', 'stopped', 'uncertain'];
+const marks = ['experimental', 'temporary', 'gap'];
 export const vocabulary = [...phases, ...marks];
 const reserved = ['added', 'removed', 'changed'];
 
@@ -117,7 +117,7 @@ const fallback = {
   experimental:['#6a5ad0','#ab9fff'], temporary:['#9a6700','#e9b949'], gap:['#c42b37','#ff808b'],
 };
 const roles = {waiting:'warning',temporary:'warning',done:'success',stopped:'danger',gap:'danger',uncertain:'text-tertiary'};
-export function archStyles() {
+function archStyles() {
   const defaults=theme=>vocabulary.map(name=>`--arch-${name}:${roles[name]?`var(--${roles[name]}, ${fallback[name][theme]})`:fallback[name][theme]};`).join('');
   const shape=':is(rect,path,polygon,circle,ellipse)';
   return `:root{${defaults(0)}}:root[data-theme="dark"]{${defaults(1)}}
@@ -130,7 +130,7 @@ ${marks.map(name=>`.pele-node.${name}>${shape}{stroke:var(--arch-${name});stroke
 }
 
 // Why: Pele's Node renderer is synchronous, so collect its text-width requests and measure them in Chromium first.
-export async function renderArch(model, tokenSource, {browser: suppliedBrowser} = {}) {
+async function renderArch(model, tokenSource, {browser: suppliedBrowser} = {}) {
   const requests=new Map(),measured=new Map();
   const key=(text,size,style)=>JSON.stringify([text,size,style]);
   const browser=suppliedBrowser ?? await launch();

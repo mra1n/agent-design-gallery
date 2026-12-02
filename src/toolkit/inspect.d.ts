@@ -70,8 +70,7 @@ export interface CompactExtra {
   identity?:Identity;text?:string[];
   pseudo?:{id:string;kind:'before'|'after'|'marker'|'placeholder';content:string;style?:number[];geometry?:Geometry;text?:string[]}[];
 }
-// type indexes tables.elementTypes; styles indexes per-group records, not one monolithic style.
-export type CompactElement=[id:number,type:number,children:number[],styles:number[]|null,geometry:BoxTuple|CompactGeometry|null,extra?:CompactExtra];
+export type CompactElement=[id:number,elementTypeIndex:number,children:number[],styleGroupIndices:number[]|null,geometry:BoxTuple|CompactGeometry|null,extra?:CompactExtra];
 export interface CompactRun {
   element:LocalAddress;slot:string;raw:string;normalized?:string;kind?:TextRun['kind'];style?:number[];
   boxes?:Box[];accuracy?:'control_box'|'owner_box';fragments?:TextRun['fragments'];
@@ -85,7 +84,8 @@ export type StylePairs=(number|'$width'|'$height')[];
 export interface NodeDelta {
   added?:CompactElement[];removed?:number[];
   changed?:({id:number;unset?:string[]}&Partial<Record<'1'|'2'|'3'|'4'|'5',unknown>>)[];
-  styles?:number[][]; // [element, group position, new style, ...]
+  /** Each row starts with an element ID followed by pairs of group positions and replacement style indices. */
+  styles?:number[][];
   order?:number[];
 }
 export interface CompactDelta {

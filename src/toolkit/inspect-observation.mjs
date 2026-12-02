@@ -7,7 +7,7 @@ import { settleOwnerObservation } from './owner-observation.mjs';
 import { styleDefaults } from './inspect-styles.mjs';
 import { CliError } from '../cli-output.mjs';
 
-export const inspectFacets = ['a11y','color','identity','layout','owner','structure','text','typography'];
+const inspectFacets = ['a11y','color','identity','layout','owner','structure','text','typography'];
 
 export async function observeAccessibility(page) {
   const session=await page.context().newCDPSession(page);

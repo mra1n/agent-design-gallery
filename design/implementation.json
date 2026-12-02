@@ -525,7 +525,7 @@
       "design": [{ "source": "design/surfaces/hub-home.tsx" }]
     },
     {
-      "implementation": { "file": "public/auth.js", "symbol": "showUnauthorized" },
+      "implementation": { "file": "public/auth.js", "symbol": "showUnauthorized", "anchor": "function showUnauthorized()" },
       "design": [
         { "source": "design/modules/hub-access.tsx", "part": "AccessState" },
         { "source": "design/surfaces/hub-access.tsx" }

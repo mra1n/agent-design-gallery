@@ -3,7 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from '@babel/parser';
+import { build, transform } from 'esbuild';
 import { errorCatalog } from '../src/cli-output.mjs';
+import { viewerFile } from '../src/http.mjs';
 import { inspectVersion, styleDefaults } from '../src/toolkit/inspect-styles.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -14,23 +17,77 @@ for (const directory of directories) {
     if (!entry.isFile()) continue;
     const file = path.relative(root, path.join(entry.parentPath, entry.name));
     if (file.split(path.sep).some(part => part.startsWith('.') || part === 'node_modules')) continue;
-    if (/\.(?:[cm]?js|json)$/.test(file)) files.push(file);
+    if (/\.(?:[cm]?js|tsx?|json)$/.test(file)) files.push(file);
   }
 }
 
+const javascript = /\.[cm]?js$/;
+const suppression = /\b(?:eslint-disable(?:-next-line|-line)?|nolint)\b|@ts-(?:ignore|expect-error|nocheck)\b/;
+function fail(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+function importBindings(ast) {
+  return ast.program.body.filter(node => node.type === 'ImportDeclaration')
+    .flatMap(node => node.specifiers.map(specifier => specifier.local));
+}
+
 for (const file of files.sort()) {
-  if (file.endsWith('.json')) {
-    try {
-      JSON.parse(readFileSync(path.join(root, file), 'utf8'));
-    } catch (error) {
-      console.error(`${file}: ${error.message}`);
-      process.exitCode = 1;
+  const source = readFileSync(path.join(root, file), 'utf8');
+  try {
+    if (file.endsWith('.json')) {
+      JSON.parse(source);
+      continue;
     }
-    continue;
+    const js = javascript.test(file);
+    const plugins = js ? [] : file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'];
+    const ast = parse(source, { sourceType: 'module', plugins });
+    for (const comment of ast.comments) {
+      if (suppression.test(comment.value)) fail(`${file}:${comment.loc.start.line}: remove the diagnostic suppression.`);
+    }
+    if (js) {
+      const bindings = importBindings(ast);
+      if (bindings.length) {
+        const { code } = await transform(source, { format: 'esm', minifySyntax: true });
+        const retained = new Set(importBindings(parse(code, { sourceType: 'module' })).map(binding => binding.name));
+        for (const binding of bindings) {
+          if (!retained.has(binding.name)) fail(`${file}:${binding.loc.start.line}: unused import ${binding.name}.`);
+        }
+      }
+      const result = spawnSync(process.execPath, ['--check', file], { cwd: root, stdio: 'inherit' });
+      if (result.error) throw result.error;
+      if (result.status !== 0) process.exitCode = 1;
+    }
+  } catch (error) {
+    fail(`${file}: ${error.message}`);
   }
-  const result = spawnSync(process.execPath, ['--check', file], { cwd: root, stdio: 'inherit' });
-  if (result.error) throw result.error;
-  if (result.status !== 0) process.exitCode = 1;
+}
+
+const linkOptions = {
+  absWorkingDir: root, bundle: true, format: 'esm', outdir: 'output/check',
+  packages: 'external', splitting: true, write: false,
+};
+try {
+  await build({
+    ...linkOptions,
+    platform: 'node',
+    entryPoints: files.filter(file => javascript.test(file) && !file.startsWith('public/')),
+    external: ['/recent-updates.js'],
+  });
+  const { metafile } = await build({
+    ...linkOptions,
+    platform: 'browser',
+    entryPoints: ['public/app.js', 'public/arrangement-worker.js'],
+    metafile: true,
+  });
+  for (const file of Object.keys(metafile.inputs)) {
+    const asset = file.slice('public/'.length);
+    if (!file.startsWith('public/') || viewerFile('/' + asset) !== asset) {
+      fail(`${file}: standalone viewer module is missing from the shell routes.`);
+    }
+  }
+} catch (error) {
+  fail(error.message);
 }
 
 const findingsCodes = new Set(['CHECK_FAILED', 'COMPARE_FAILED', 'DIFF_FAILED', 'MOTION_COVERAGE_FAILED']);
@@ -55,4 +112,4 @@ if (statSync(path.join(root, mark)).size > 4096) {
   console.error(`${mark} exceeds the 4 KiB favicon budget.`);
   process.exitCode = 1;
 }
-if (!process.exitCode) console.log(`Checked ${files.length} JavaScript and JSON files, diagnostic exits, the Inspect defaults and the favicon budget.`);
+if (!process.exitCode) console.log(`Checked ${files.length} JavaScript, TypeScript and JSON files, module links, unused imports, diagnostic suppressions, viewer shell routes, diagnostic exits, the Inspect defaults and the favicon budget.`);

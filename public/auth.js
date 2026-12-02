@@ -18,7 +18,7 @@ function extractKey(raw) {
   return value;
 }
 
-export function captureKey() {
+function captureKey() {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (!url.searchParams.has('key')) return;
@@ -28,7 +28,7 @@ export function captureKey() {
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 }
 export function isUnauthorized() { return unauthorized; }
-export function showUnauthorized() {
+function showUnauthorized() {
   if (unauthorized) return;
   unauthorized = true;
   const theme = window.localStorage.getItem('adg-theme');

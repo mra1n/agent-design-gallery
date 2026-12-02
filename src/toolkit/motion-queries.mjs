@@ -1,5 +1,4 @@
 import { labelResolver } from './motion-label.mjs';
-import path from 'node:path';
 import { CliError } from '../cli-output.mjs';
 import { listSources, relative, selectSources, sourceDirectories, loadTokens } from './project.mjs';
 import { loadImplementationMap, validateImplementationMap } from './implementation-map.mjs';

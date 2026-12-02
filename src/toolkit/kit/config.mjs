@@ -3,8 +3,8 @@ import path from 'node:path';
 import { CliError } from '../../cli-output.mjs';
 import { themeColorTokens } from '../tokens.mjs';
 
-export const SUPPORTED_KIT_ENGINES = ['react'];
-export const RESERVED_KIT_ENGINES = ['vue'];
+const SUPPORTED_KIT_ENGINES = ['react'];
+const RESERVED_KIT_ENGINES = ['vue'];
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);

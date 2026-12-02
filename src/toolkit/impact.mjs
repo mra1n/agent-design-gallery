@@ -1,7 +1,7 @@
 import { motionFiles, readMotion, motionSummary } from './motion.mjs';
 import { impactedEdges } from './motion-impact.mjs';
 import path from 'node:path';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { CliError, nextActions } from '../cli-output.mjs';
 import { openProjectIndex } from './project-index.mjs';
 import { prepareImpactInputs, configInputFiles } from './impact-inputs.mjs';

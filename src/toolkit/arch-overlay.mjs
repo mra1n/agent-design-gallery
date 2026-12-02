@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readBase } from './arch-git.mjs';
 import { escape } from './html.mjs';
 
-export const diffClasses=['added','changed','removed'];
+const diffClasses=['added','changed','removed'];
 const words=value=>(Array.isArray(value)?value.join(' '):value??'').split(/[\s,]+/).filter(Boolean);
 const addClass=(object,key,name)=>{object[key]=Array.isArray(object[key])?[...words(object[key]),name]:[...words(object[key]),name].join(' ');};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -186,7 +186,7 @@ function stampOverlay(svg,overlay) {
     return name?tag.replace(classes[0],`class="${[...new Set([...words(classes[1]),name])].join(' ')}"`):tag;
   });
 }
-export function overlayStyles() {
+function overlayStyles() {
   const shape=':is(rect,path,polygon,circle,ellipse)';
   return `:root{--arch-added:var(--accent,#6a5ad0);--arch-changed:var(--accent,#6a5ad0);--arch-removed:var(--text-tertiary,#737373)}:root[data-theme="dark"]{--arch-added:var(--accent,#ab9fff);--arch-changed:var(--accent,#ab9fff);--arch-removed:var(--text-tertiary,#a3a3a3)}
 ${diffClasses.map(name=>`[data-adg-arch] .pele :is(.pele-node,.pele-cluster).${name}>${shape}{stroke:var(--arch-${name});stroke-width:2.5px;stroke-dasharray:${name==='changed'?'4 3':name==='removed'?'5 4':'none'}}

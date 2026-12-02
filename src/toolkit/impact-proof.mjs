@@ -27,7 +27,7 @@ function materializedProjection(built, frame, theme, policy, reach = undefined) 
   tokenMode: reach.mode };
 }
 
-export function architectureConfig(config) {
+function architectureConfig(config) {
   return { arch: config.arch ? path.relative(config.root, config.arch).split(path.sep).join('/') : false,
     check: config.check, capture: capturePolicy(config) };
 }

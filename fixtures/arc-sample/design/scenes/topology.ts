@@ -2,7 +2,6 @@ import type { TopologyNodeProps } from "../components/topology-node";
 import type { TaskBubbleProps } from "../components/task-bubble";
 import type { ScenePath } from "../components/topology-scene";
 
-// Fixture geometry extracted from the approved topology sheets. Runtime solving stays in ui/topology/solve.ts.
 export const nodes: readonly TopologyNodeProps[] = [
   {"label":"Codex","brand":"codex"},
   {"label":"OpenAI","brand":"openai","layout":"source","width":156},

@@ -1,4 +1,3 @@
-// Fictional registry snapshot; no filesystem or resident-server access.
 export const projects = [
   {
     id: 'atlas',

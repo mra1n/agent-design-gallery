@@ -9,9 +9,8 @@ import {
 } from '../runtime.mjs';
 import { unwrapAdgMarkers } from './html-markers.mjs';
 
-export { componentOwner, registerArtwork, registerComponent };
 
-export function Frame(props) {
+function Frame(props) {
   return props;
 }
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { traceSummary } from './perf-metrics.mjs';
 
-export function installTiming() {
+function installTiming() {
   if (window.top !== window) return;
   performance.setResourceTimingBufferSize(50000);
   const spans=[], marks={}, pending=new Set();
@@ -24,7 +24,7 @@ export function installTiming() {
   };
 }
 
-export async function measureNavigation(page, {url, reload=false, traceFile, screenshotFile}={}) {
+async function measureNavigation(page, {url, reload=false, traceFile, screenshotFile}={}) {
   const cdp=await page.context().newCDPSession(page), errors=[], failed=[], requests=[];
   const network=new Map();
   cdp.on('Network.requestWillBeSent', e=>network.set(e.requestId,{

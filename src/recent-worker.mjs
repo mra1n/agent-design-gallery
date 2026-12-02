@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 
-export async function recentHistory({
+async function recentHistory({
   root,
   directory,
   temporaryDirectory,

@@ -1,19 +1,5 @@
 import { reactAdapter } from './react.mjs';
 
-export {
-  SUPPORTED_KIT_ENGINES,
-  RESERVED_KIT_ENGINES,
-  normalizeKitConfig,
-  isWithinDirectory,
-  isInNodeModules,
-  resolveKitAlias,
-  isKitAllowedFile,
-  isKitUiFile,
-  matchesAllowedPackage,
-  kitWatchDirectories,
-  kitThemeTokenFindings,
-} from './config.mjs';
-
 const ADAPTERS = {
   react: reactAdapter,
 };

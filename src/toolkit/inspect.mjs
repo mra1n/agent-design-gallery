@@ -16,7 +16,7 @@ import { frameDocument } from './frame-document.mjs';
 import { configInputFiles, inputBytes, trackedHash, verifyInputGeneration } from './input-generation.mjs';
 import { commandFailure, cleanup } from './results.mjs';
 
-export function inspectSelection(values) {
+function inspectSelection(values) {
   const subtree=['part','element','text'].find(k=>values[k]!==undefined);
   return {source:null,frame:values.frame??null,themes:values.theme&&values.theme!=='both'?[values.theme]:['light','dark'],
     subtree:subtree?{kind:subtree,input:values[subtree],contains:!!values.contains}:null,

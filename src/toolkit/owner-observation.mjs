@@ -7,7 +7,6 @@ import { loadFrame, browserTask, readyResources } from './browser.mjs';
 import { frameDocument } from './frame-document.mjs';
 import { collectOwnerObservation, installFramePrimitives } from './frame-observation.mjs';
 import { elementIdentities } from './frame-identity.mjs';
-export { collectOwnerObservation } from './frame-observation.mjs';
 import { installColorResolver } from './owner-colors.mjs';
 
 export const normalizeOwnerText = text => text.normalize('NFC').replace(/\p{White_Space}+/gu, ' ').trim();
@@ -51,7 +50,7 @@ export async function observeOwnerFrame(index, source, built, frame, theme, envi
   return observed;
 }
 
-export function collectOwnerPalette({ tokens }) {
+function collectOwnerPalette({ tokens }) {
   return tokens.map(token => {
     const resolved = getComputedStyle(document.documentElement).getPropertyValue(token.name).trim() || null;
     return { name: token.name, resolved, rgba: resolved && !/\b(?:currentcolor|inherit|initial|unset|revert(?:-layer)?)\b/i.test(resolved) ? globalThis.__adgOwnerColor(resolved) : null };

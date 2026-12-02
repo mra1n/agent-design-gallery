@@ -176,7 +176,7 @@ function projectPackageSpecifiers(config, physicalRoot, base) {
 }
 
 const environmentByConfig = new WeakMap();
-export function vendorEnvironment(config, root, design, boundary = buildEnvironmentRoot(root)) {
+function vendorEnvironment(config, root, design, boundary = buildEnvironmentRoot(root)) {
   const prior = environmentByConfig.get(config);
   if (prior && prior.root === root && prior.design === design) return prior.value;
   const manifests = buildEnvironmentFiles(root, boundary).map(file => {

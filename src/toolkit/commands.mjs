@@ -21,7 +21,7 @@ import { withImpacted } from './impact-selection.mjs';
 import { mappingFacts, frameOwners } from './source-facts.mjs';
 import { resolveThemes, systemTheme } from './theme.mjs';
 import { withPaintOcclusion } from './paint-occlusion.mjs';
-import { kitThemeTokenFindings } from './kit/index.mjs';
+import { kitThemeTokenFindings } from './kit/config.mjs';
 
 function frameStructure(frame) {
   return frame.html

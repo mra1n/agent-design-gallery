@@ -1,5 +1,3 @@
-// The visible Components chapters from fixtures/arc-sample.layout.json.
-// Well tuples hold the frame name, chapter-relative left, section-relative top, width and height.
 export const componentBoards = [
   ["Essentials", 0, 3158, [
     ["button", 220, [

@@ -1,6 +1,5 @@
 export type TokenGroup = { label: string; rows: [name: string, light: string, dark?: string][] };
 
-// Representative declarations from the ARC sample's design/tokens.css.
 export const tokenGroups: TokenGroup[] = [
   {
     label: 'Colors',

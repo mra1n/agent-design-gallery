@@ -157,7 +157,7 @@ function renderNames(entries) {
   return `<ul class="review-names">${entries.map(entry => `<li data-source="${escapeHtml(entry.source)}" data-frame="${escapeHtml(entry.frame)}" data-status="${escapeHtml(entry.status)}"><code>${escapeHtml(entry.source)}#${escapeHtml(entry.frame)}</code></li>`).join('')}</ul>`;
 }
 
-export function renderReviewMoves(pairs) {
+function renderReviewMoves(pairs) {
   const groups = new Map();
   for (const { before, after } of pairs) {
     const key = JSON.stringify([before.source, after.source]);
@@ -231,7 +231,7 @@ function renderReviewBody(review) {
   <div class="review-scroll">${renderReviewFailures(review.failures)}${renderedSections}${empty}</div>`;
 }
 
-export const REVIEW_STYLES = `
+const REVIEW_STYLES = `
 .review-failures { padding:16px; border:1px solid var(--border); border-radius:var(--radius-row); background:var(--surface-sunken); overflow-wrap:anywhere; }
 .review-failures h2 { margin:0 0 8px; font-size:var(--text-section); }
 .review-failures ul { margin:0; padding-left:20px; }

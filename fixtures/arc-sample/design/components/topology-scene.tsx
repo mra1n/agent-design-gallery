@@ -20,7 +20,6 @@ export type ScenePath = {
   "stroke-linecap"?: string;
   "stroke-linejoin"?: string;
 };
-/** Fixture coordinates only; runtime layout remains owned by solve.ts. */
 export function TopologyScene({
   width,
   height,

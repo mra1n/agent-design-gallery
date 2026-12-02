@@ -64,7 +64,6 @@ export default () => (
   </Frame>
 );
 
-/** Content-sized shell for topology panels and workspace-specific headers. */
 export function PanelShell({
   width,
   height,

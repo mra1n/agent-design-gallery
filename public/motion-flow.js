@@ -1,6 +1,6 @@
 import { candidates } from './motion-identity.js';
 
-export function flowAnchor(flow, frames) {
+function flowAnchor(flow, frames) {
   if (!frames.length) return null;
   const targets = flow.anchor ? [flow.anchor] : flow.triggers;
   for (const target of targets) {
