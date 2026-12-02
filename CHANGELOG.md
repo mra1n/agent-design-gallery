@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.18
+
+- Add opt-in source hygiene to `adg check` for JavaScript, TypeScript, Go, Astro, Vue, CSS and SCSS. Configure per-project file selection and directive exceptions, or run the policy independently with `adg check --source-only`.
+
 ## 0.17.17
 
 - Add opt-in component-library `kit` mode (`design/kit/`) with React SSR rendering, shared `kit.ui` primitives, and kit theme-token checks.
