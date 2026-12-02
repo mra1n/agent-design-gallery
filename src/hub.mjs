@@ -7,7 +7,7 @@ import { listProjects, listRoots, scanRoots, defaultStateDirectory } from './hub
 import { proxy } from './hub/proxy.mjs';
 import { listInstances, stopInstance } from './hub/instances.mjs';
 import { hubKey, authorized } from './hub/auth.mjs';
-import { json, shell, viewerFile } from './http.mjs';
+import { hubFile, json, shell, viewerFile } from './http.mjs';
 import { CliError, asCliError } from './cli-output.mjs';
 import { loadConfig } from './toolkit/config.mjs';
 import { cleanup } from './toolkit/results.mjs';
@@ -29,7 +29,7 @@ export async function startHub({ port = 4310, stateDirectory = defaultStateDirec
       const instanceRoute = url.pathname.match(/^\/i\/([A-Za-z0-9_-]+)(\/.*)?$/);
       const stopRoute = url.pathname.match(/^\/api\/instances\/([A-Za-z0-9_-]+)\/stop$/);
       const route = projectRoute ?? instanceRoute;
-      const publicFile = read && (route ? viewerFile(route[2] ?? '/') : { '/': 'hub.html', '/hub.js': 'hub.js', '/auth.js': 'auth.js', '/icons.js': 'icons.js', '/tokens.css': 'tokens.css', '/hub.css': 'hub.css', '/access.css': 'access.css', '/favicon.svg': 'favicon.svg', '/instance-actions.js': 'instance-actions.js' }[url.pathname]);
+      const publicFile = read && (route ? viewerFile(route[2] ?? '/') : hubFile(url.pathname));
       if (publicFile && (!instanceRoute || ['switcher.js', 'switcher.css', 'instance-actions.js'].includes(publicFile))) {
         if (route && !route[2]) { response.writeHead(302, { Location: `${url.pathname}/${url.search}` }); response.end(); return; }
         return await shell(request, response, publicFile, projectRoute && `/p/${projectRoute[1]}/`);

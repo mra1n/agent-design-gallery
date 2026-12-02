@@ -5,24 +5,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 import { build, transform } from 'esbuild';
+import { parse as parseHtml } from 'parse5';
 import { errorCatalog } from '../src/cli-output.mjs';
-import { viewerFile } from '../src/http.mjs';
+import { hubFile, viewerFile } from '../src/http.mjs';
 import { inspectVersion, styleDefaults } from '../src/toolkit/inspect-styles.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const posixPath = file => file.split(path.sep).join('/');
+const relativeFile = file => posixPath(path.relative(root, file));
+const modulePathname = specifier => specifier.split(/[?#]/, 1)[0];
 const directories = ['src', 'public', 'tooling', 'design', 'fixtures'];
 const files = ['adg.config.mjs', 'package.json', 'package-lock.json'];
 for (const directory of directories) {
   for (const entry of readdirSync(path.join(root, directory), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
-    const file = path.relative(root, path.join(entry.parentPath, entry.name));
-    if (file.split(path.sep).some(part => part.startsWith('.') || part === 'node_modules')) continue;
+    const file = relativeFile(path.join(entry.parentPath, entry.name));
+    if (file.split('/').some(part => part.startsWith('.') || part === 'node_modules')) continue;
     if (/\.(?:[cm]?js|tsx?|json)$/.test(file)) files.push(file);
   }
 }
 
 const javascript = /\.[cm]?js$/;
 const suppression = /\b(?:eslint-disable(?:-next-line|-line)?|nolint)\b|@ts-(?:ignore|expect-error|nocheck)\b/;
+const moduleSourceNodes = new Set(['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression']);
 function fail(message) {
   console.error(message);
   process.exitCode = 1;
@@ -30,6 +35,24 @@ function fail(message) {
 function importBindings(ast) {
   return ast.program.body.filter(node => node.type === 'ImportDeclaration')
     .flatMap(node => node.specifiers.map(specifier => specifier.local));
+}
+function checkRelativeImports(file, program) {
+  const nodes = [program];
+  for (const node of nodes) {
+    if (moduleSourceNodes.has(node.type) && node.source) {
+      const { source } = node;
+      const specifier = source.type === 'TemplateLiteral' && source.expressions.length === 0
+        ? source.quasis[0].value.cooked : source.value;
+      const pathname = typeof specifier === 'string' ? modulePathname(specifier) : '';
+      if (/^\.\.?(\/|$)/.test(pathname) && path.posix.extname(pathname).length < 2) {
+        fail(`${file}:${source.loc.start.line}: relative import ${JSON.stringify(specifier)} must include a file extension.`);
+      }
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) nodes.push(...value.filter(child => child?.type));
+      else if (value?.type) nodes.push(value);
+    }
+  }
 }
 
 for (const file of files.sort()) {
@@ -41,10 +64,11 @@ for (const file of files.sort()) {
     }
     const js = javascript.test(file);
     const plugins = js ? [] : file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'];
-    const ast = parse(source, { sourceType: 'module', plugins });
+    const ast = parse(source, { sourceType: 'module', plugins, attachComment: false, createImportExpressions: true });
     for (const comment of ast.comments) {
       if (suppression.test(comment.value)) fail(`${file}:${comment.loc.start.line}: remove the diagnostic suppression.`);
     }
+    if (/^(?:public|src|tooling)\//.test(file)) checkRelativeImports(file, ast.program);
     if (js) {
       const bindings = importBindings(ast);
       if (bindings.length) {
@@ -63,6 +87,22 @@ for (const file of files.sort()) {
   }
 }
 
+function moduleEntries(shell) {
+  const nodes = [parseHtml(readFileSync(path.join(root, shell), 'utf8'))];
+  const entries = [];
+  const origin = 'http://localhost';
+  for (const node of nodes) {
+    nodes.push(...(node.childNodes ?? []));
+    if (node.tagName !== 'script' || !node.attrs.some(({ name, value }) => name === 'type' && value === 'module')) continue;
+    const source = node.attrs.find(({ name }) => name === 'src')?.value;
+    if (!source) continue;
+    const url = new URL(source, origin);
+    if (url.origin === origin) entries.push(`public${url.pathname}`);
+  }
+  if (!entries.length) throw new Error(`${shell}: no local module entry point.`);
+  return entries;
+}
+
 const linkOptions = {
   absWorkingDir: root, bundle: true, format: 'esm', outdir: 'output/check',
   packages: 'external', splitting: true, write: false,
@@ -74,16 +114,20 @@ try {
     entryPoints: files.filter(file => javascript.test(file) && !file.startsWith('public/')),
     external: ['/recent-updates.js'],
   });
-  const { metafile } = await build({
-    ...linkOptions,
-    platform: 'browser',
-    entryPoints: ['public/app.js', 'public/arrangement-worker.js'],
-    metafile: true,
-  });
-  for (const file of Object.keys(metafile.inputs)) {
-    const asset = file.slice('public/'.length);
-    if (!file.startsWith('public/') || viewerFile('/' + asset) !== asset) {
-      fail(`${file}: standalone viewer module is missing from the shell routes.`);
+  for (const [shell, routeFile, extraEntries] of [
+    ['public/index.html', viewerFile, ['public/arrangement-worker.js']],
+    ['public/hub.html', hubFile, []],
+  ]) {
+    const { metafile } = await build({
+      ...linkOptions, platform: 'browser', metafile: true,
+      entryPoints: [...moduleEntries(shell), ...extraEntries],
+    });
+    for (const input of Object.keys(metafile.inputs)) {
+      const file = posixPath(modulePathname(input));
+      const asset = file.slice('public/'.length);
+      if (!file.startsWith('public/') || routeFile('/' + asset) !== asset) {
+        fail(`${input}: module is missing from the shell routes for ${shell}.`);
+      }
     }
   }
 } catch (error) {
@@ -112,4 +156,4 @@ if (statSync(path.join(root, mark)).size > 4096) {
   console.error(`${mark} exceeds the 4 KiB favicon budget.`);
   process.exitCode = 1;
 }
-if (!process.exitCode) console.log(`Checked ${files.length} JavaScript, TypeScript and JSON files, module links, unused imports, diagnostic suppressions, viewer shell routes, diagnostic exits, the Inspect defaults and the favicon budget.`);
+if (!process.exitCode) console.log(`Checked ${files.length} JavaScript, TypeScript and JSON files, module links, unused imports, diagnostic suppressions, browser shell routes, diagnostic exits, the Inspect defaults and the favicon budget.`);

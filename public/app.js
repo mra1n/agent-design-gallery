@@ -1703,7 +1703,7 @@ function applyTokenManifest(data) {
     tokenSearchWasBoard = false;
     tokenHeight = 0;
   }
-  canvas.width = canvas.width;
+  painter.clear();
   boardLayer.update([], [], data);
   boardLayer.camera(view, false);
   let firstMeasurement = true;
