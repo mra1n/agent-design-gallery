@@ -121,7 +121,7 @@
       "design": [{ "source": "design/components/field.tsx", "part": "Field" }]
     },
     {
-      "implementation": { "file": "public/app.js", "symbol": "makeRow", "anchor": "function makeRow(" },
+      "implementation": { "file": "public/view-navigation.js", "symbol": "makeRow", "anchor": "function makeRow(" },
       "design": [{ "source": "design/components/tree-row.tsx", "part": "TreeRow" }]
     },
     {
@@ -148,7 +148,7 @@
       "design": [{ "source": "design/components/comment-pin.tsx", "part": "CommentPin" }]
     },
     {
-      "implementation": { "file": "public/app.js", "symbol": "drawBackground", "anchor": "function drawBackground()" },
+      "implementation": { "file": "public/view-canvas.js", "symbol": "drawBackground", "anchor": "function drawBackground(" },
       "design": [{ "source": "design/components/canvas.tsx", "part": "Canvas" }]
     },
     {
@@ -221,7 +221,7 @@
       "design": [{ "source": "design/modules/canvas.tsx", "part": "Minimap" }]
     },
     {
-      "implementation": { "file": "public/app.js", "symbol": "renderScopeTabs", "anchor": "function renderScopeTabs(" },
+      "implementation": { "file": "public/view-navigation.js", "symbol": "renderScopeTabs", "anchor": "function renderScopeTabs(" },
       "design": [{ "source": "design/modules/navigation.tsx", "part": "ScopeTabs" }]
     },
     {
@@ -233,7 +233,7 @@
       "design": [{ "source": "design/modules/navigation.tsx", "part": "ScopeTabs" }]
     },
     {
-      "implementation": { "file": "public/app.js", "symbol": "scopeAction", "anchor": "function scopeAction(" },
+      "implementation": { "file": "public/view-navigation.js", "symbol": "scopeAction", "anchor": "function scopeAction(" },
       "design": [{ "source": "design/modules/navigation.tsx", "part": "ScopeRow" }]
     },
     {
@@ -241,7 +241,7 @@
       "design": [{ "source": "design/modules/navigation.tsx", "part": "ScopeRow" }]
     },
     {
-      "implementation": { "file": "public/app.js", "symbol": "renderNav", "anchor": "function renderNav()" },
+      "implementation": { "file": "public/view-navigation.js", "symbol": "renderNavigation", "anchor": "function renderNavigation(" },
       "design": [{ "source": "design/modules/navigation.tsx", "part": "Contents" }]
     },
     {
@@ -319,7 +319,7 @@
       "design": [{ "source": "design/modules/comments.tsx", "part": "CommentComposer" }]
     },
     {
-      "implementation": { "file": "public/comments.js", "symbol": "makeCard", "anchor": "function makeCard(id, from)" },
+      "implementation": { "file": "public/comment-thread.js", "symbol": "createCommentThread" },
       "design": [{ "source": "design/modules/comments.tsx", "part": "CommentThread" }]
     },
     {
