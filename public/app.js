@@ -1,3 +1,6 @@
+import { createPreviews } from './view-previews.js';
+import { createCanvasPainter } from './view-canvas.js';
+import { assetTitle, displayName, makeRow, scopedUI, scopeLabel, renderNavigation, renderRelationships } from './view-navigation.js';
 import { recordVisit, createHistoryFilter } from './recent-updates.js';
 import { createContextMenu } from './context-menu.js';
 import { createComments } from './comments.js';
@@ -7,10 +10,10 @@ import { dataFetch, keyURL, isUnauthorized } from './auth.js';
 import { blockForAsset, fitArea, fitView, specimenPaintCrop } from "./layout.js";
 import { icon, hydrateIcons } from "./icons.js";
 hydrateIcons();
-import { fetchSource, prepare, imageURL, arrange, groupAssets, evictPreviews, metadataContext, measuredMetadata, previewAddress, compactPreparedSource, scopeKind, scopeTarget } from "./assets.js";
-import { sourceRelationships, relatedSources } from './relationships.js';
+import { fetchSource, prepare, arrange, groupAssets, metadataContext, measuredMetadata, scopeKind, scopeTarget } from "./assets.js";
+import { sourceRelationships } from './relationships.js';
 import { contains, hitSelection, frameBox, exportFrames } from './selection.js';
-import { groupTokens, renderTokenTable, tokenBoardSection } from './token-catalog.js';
+import { groupTokens, tokenBoardSection } from './token-catalog.js';
 import { readViewRoute, viewURL } from './view-route.js';
 import { createBoardLayer } from './boards.js';
 import { installMotionSpecimens } from './motion-specimens.js';
@@ -32,11 +35,8 @@ function flashCopied(button) {
     if (holder) holder.innerHTML = icon(holder.dataset.icon || 'copy', Number(holder.dataset.size) || 12);
   }, 1200));
 }
-const viewport = $(".gallery-viewport"),
-  canvas = $("#drawings"),
-  ctx = canvas.getContext("2d"),
-  background = $("#canvas-background"),
-  backgroundContext = background.getContext("2d", { alpha: false });
+const viewport = $(".gallery-viewport");
+const painter = createCanvasPainter($("#drawings"), $("#canvas-background"));
 const boardLayer = createBoardLayer(viewport, (path, title, button) => {
   const asset = assets.find(a => a.path === path);
   if (asset) selectSource(asset);
@@ -88,13 +88,9 @@ let raf = 0,
   idleTimer,
   saveTimer,
   moving = false,
-  loading = 0,
-  queued = [],
   palette = {};
-let drawingDirty = true, drawingView = null, drawingMargin = 0, drawingReady = 0, drawingCount = 0;
 const zoomValue = $("#zoom-value"), zoomOutput = $("output");
-const cache = new Map(),
-  pointers = new Map();
+const pointers = new Map();
 let gesture = {};
 let sidebar = false,
   inspector = false,
@@ -106,86 +102,16 @@ let sidebar = false,
 let backgroundChoice = "theme", backgroundColors = {};
 let history = [],
   searchReturn = null;
-const expanded = new Set(),
-  prepared = new Map(), metadataCache = new Map(), preparingSources = new Map();
-let initializedDirectory, uploadActive = 0, cacheWrites = 0, cacheFailures = 0;
-const uploadQueue=[], uploadPromises=new Set();
-function cacheWrite(url,data,raw=false) {
-  cacheWrites++;
-  const promise=new Promise(resolve=>uploadQueue.push({url,data,raw,resolve}));
-  uploadPromises.add(promise);promise.finally(()=>uploadPromises.delete(promise));
-  pumpUploads();return promise;
-}
-async function uploadCache(task) {
-  const headers = {'Content-Type':task.raw ? 'image/svg+xml' : 'application/json'};
-  let body = task.raw ? task.data : JSON.stringify(task.data);
-  if (body.length >= 16384 && typeof CompressionStream === 'function') {
-    const compressed = new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'));
-    body = await new Response(compressed).arrayBuffer();
-    headers['Content-Encoding'] = 'gzip';
-  }
-  return dataFetch(task.url, {method:'POST',headers,body});
-}
-function pumpUploads() {
-  while(uploadActive<3&&uploadQueue.length) {
-    const task=uploadQueue.shift();uploadActive++;
-    uploadCache(task)
-      .then(response=>{if(response.status===409)return false;if(!response.ok)throw Error(`Derived cache HTTP ${response.status}`);return true})
-      .catch(()=>{cacheFailures++;return false})
-      .then(result=>{uploadActive--;cacheWrites--;task.resolve(result);pumpUploads()});
-  }
-}
-async function flushCache() {
-  while(cacheWrites||loading||queued.length) {
-    await Promise.all([...uploadPromises]);
-    await new Promise(resolve=>setTimeout(resolve,20));
-  }
-}
-const sourceKey=(asset,theme,directory=manifest?.directory??catalog?.directory)=>`${directory}|${asset.path}|${asset.hash??asset.version}|${theme}${asset.onlyFrame ? `|frame:${asset.onlyFrame}` : ''}`;
-function keepSource(key,entry) {
-  entry=compactPreparedSource(entry);
-  prepared.delete(key);prepared.set(key,entry);
-  let bytes=[...prepared.values()].reduce((n,a)=>n+(a.source?.length??0)*2,0);
-  for(const [old,value] of prepared) {
-    if(bytes<=64*1024*1024)break;
-    bytes-=(value.source?.length??0)*2;prepared.delete(old);
-  }
-}
-function decorateMetadata(asset,metadata) {
-  const entry={...asset,...metadata};
-  if(Number.isFinite(asset.modifiedAt)) {
-    const date=new Date(asset.modifiedAt);
-    entry.modified={text:modifiedDate.format(date),timestamp:date.toISOString(),title:date.toLocaleString(undefined,{dateStyle:'full',timeStyle:'long'})};
-  }
-  return entry;
-}
-async function readSourceMetadata(asset, theme, signal) {
-  if (!asset.hash || !asset.metadataRefs?.[theme]) return;
-  const query = new URLSearchParams({ theme, context: metadataContext() });
-  const response = await dataFetch(`metadata/${asset.hash}?${query}`, { signal });
-  if (!response.ok) return;
-  const { metadata, previewIds } = await response.json();
-  return decorateMetadata({ ...asset, previewIds: { ...asset.previewIds, [theme]: previewIds } }, metadata);
-}
-function persistSource(entry,theme) {
-  if(!entry.hash || entry.onlyFrame)return Promise.resolve(false);
-  const query=new URLSearchParams({theme,context:metadataContext()});
-  const promise=cacheWrite(`metadata/${entry.hash}?${query}`,{metadata:measuredMetadata(entry)});
-  entry.cacheWrite=promise;
-  return promise;
-}
-async function sourceFor(asset,theme) {
-  const key=sourceKey(asset,theme),cached=prepared.get(key);
-  if(cached?.source)return cached;
-  if(preparingSources.has(key))return preparingSources.get(key);
-  const pending=(async()=>{
-    const entry=await prepare(asset,theme);
-    persistSource(entry,theme);
-    keepSource(sourceKey(entry,theme),entry);return entry;
-  })();
-  preparingSources.set(key,pending);
-  try{return await pending}finally{preparingSources.delete(key)}
-}
+const expanded = new Set(), metadataCache = new Map();
+let initializedDirectory;
+const previews = createPreviews({
+  readState: () => ({
+    directory: manifest?.directory ?? catalog?.directory,
+    effectiveTheme, moving, frameFilter, view, width, height, viewGeneration, manifest,
+  }),
+  visible, requestDraw, error,
+});
+const { ensureImage, pump, sourceKey, keepSource, decorateMetadata, readSourceMetadata, persistSource, sourceFor } = previews;
 
 const fixtureName = new URL(location.href).searchParams.get("fixture");
 let fixtureState = null, fixtureApplied = false;
@@ -386,14 +312,13 @@ function positionZoomMenu() {
 }
 
 const media = matchMedia("(prefers-color-scheme: dark)");
-const modifiedDate = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 window.__adg = {
   ready: false,
   get metadataComplete() {return !!tokenManifest || (!!manifest && !manifest.loading && !derivedLanding);},
   get scope() {return tokenManifest?.scope ?? initializedScope;},
-  get cachePending() {return cacheWrites+loading+queued.length;},
-  get cacheFlush() {return flushCache();},
-  get cacheFailures() {return cacheFailures;},
+  get cachePending() {return previews.pending;},
+  get cacheFlush() {return previews.flush();},
+  get cacheFailures() {return previews.failures;},
   get view() {
     return { ...view };
   },
@@ -401,8 +326,7 @@ window.__adg = {
     return tokenManifest ? 0 : assets.length;
   },
   get previews() {
-    return {entries: cache.size, decoded: [...cache.values()].filter(e => e.image).length,
-      rasterBytes: [...cache.values()].reduce((n, e) => n + (e.bitmap ? e.bitmap.width * e.bitmap.height * 4 : 0), 0)};
+    return previews.stats;
   },
   get selection() {return {path:selected, frame:currentItem()?.parts.find(p=>p.id===selectedForm)?.name ?? null, element:selectedElement?.owner ?? null}},
   get items() {
@@ -560,121 +484,16 @@ function layout(data, preserve = false, options = {}) {
   endArrangement?.({items:assets.length});
   if (assets.length) globalThis.__adgTiming?.mark('first-layout');
 }
-function assetTitle(path = '') {
-  const parts = path.split('/');
-  const filename = parts.at(-1) ?? '';
-  return filename === 'index.tsx' && parts.length > 1
-    ? parts.at(-2)
-    : filename.replace(/\.(tsx|svg|mmd)$/i, '');
-}
-function displayName(a) {
-  return a?.path ? assetTitle(a.path) : a?.name ?? '';
-}
-function makeRow(name, label, count, className = 'tree-row') {
-  const button = document.createElement('button'); button.className = className;
-  button.innerHTML = icon(name, 14);
-  const text = document.createElement('span'); text.textContent = label; button.append(text);
-  if (count !== undefined) { const detail = document.createElement('span'); detail.className='count'; detail.textContent=count; button.append(detail); }
-  return button;
-}
-function searchResults(query) {
-  const entries = (catalog ?? manifest).assets;
-  const files = entries.filter(a => displayName(a).toLowerCase().includes(query)).map(a => ({ a }));
-  const forms = entries.flatMap(a => displayName(a).toLowerCase().includes(query) ? [] : (a.parts ?? []).filter(p => p.name.toLowerCase().includes(query)).map(p => ({ a, p })));
-  return [...files, ...forms];
-}
 function navigate(action) {
   if (catalog) pendingNavigation = action;
   else action();
 }
-function scopedUI(data) { return !!data.layers && (!data.fixture || !!data.fixture.scope); }
-function scopeLabel(scope) {
-  const target = scopeTarget(scope);
-  if (scope === 'all') return 'All designs';
-  if (scope === 'tokens') return 'Tokens';
-  if (scopeKind(scope) === 'layer') return target[0].toUpperCase() + target.slice(1);
-  if (scopeKind(scope) === 'asset') return assetTitle(target);
-  return target;
-}
-function renderScopeTabs(data) {
-  const tabs = $('#scope-tabs');
-  const choices = [...(data.tokenSource ? ['tokens'] : []), ...(data.layers ?? []).map(layer => 'layer:' + layer), 'all'];
-  const signature = JSON.stringify([data.scope, choices]);
-  $('#sidebar').classList.toggle('scoped', scopedUI(data));
-  if (tabs.dataset.signature === signature) return;
-  tabs.dataset.signature = signature;
-  const focused = tabs.contains(document.activeElement) ? document.activeElement.dataset.scope : null;
-  const selected = choices.includes(data.scope) ? data.scope : null;
-  tabs.replaceChildren(...choices.map((choice, index) => {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.setAttribute('role', 'tab');
-    tab.setAttribute('aria-selected', String(choice === selected));
-    tab.tabIndex = (selected ? choice === selected : index === 0) ? 0 : -1;
-    tab.dataset.scope = choice;
-    tab.textContent = scopeLabel(choice);
-    tab.onclick = () => changeScope(choice);
-    return tab;
-  }));
-  if (focused) [...tabs.children].find(tab => tab.dataset.scope === focused)?.focus({ preventScroll: true });
-  const active = tabs.querySelector('[aria-selected="true"]');
-  active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-$('#scope-tabs').addEventListener('keydown', event => {
-  const tabs = [...event.currentTarget.children], index = tabs.indexOf(event.target);
-  if (index < 0) return;
-  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-  const target = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1)
-    : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
-  if (!target) return;
-  event.preventDefault();
-  event.stopPropagation();
-  target.focus();
-  target.click();
-});
-function scopeAction(kind, key, label) {
-  const action = document.createElement('button');
-  action.type = 'button';action.className='icon-button scope-only';action.innerHTML=icon('square-dashed');
-  action.dataset.navkey=`only:${kind}:${key}`;
-  const text = `Render only this ${kind}`;
-  action.setAttribute('aria-label',`${text}: ${label}`);
-  action.dataset.tooltip = text;
-  bindTooltip(action,true);
-  action.onclick = () => changeScope(`${kind}:${key}`);
-  return action;
-}
-function navFile(a, options = {}) {
-  const { indent=false, isolate=false } = options;
-  const label = displayName(a);
-  const item=makeRow((a.component ?? a.path.startsWith('components/'))?'component':'app-window',label,undefined,'tree-row file');
-  item.dataset.navkey=`file:${a.path}`;
-  item.setAttribute('aria-current',String(selected===a.path));
-  item.onclick=()=>navigate(()=>focusAsset(assets.find(x=>x.path===a.path)));
-  if (!isolate) return item;
-  const row=document.createElement('div');row.className='scope-row';
-  if (indent) row.classList.add('scope-row-indent');
-  row.append(item,scopeAction('asset',a.path,label));
-  return row;
-}
 function renderNav() {
-  const data = tokenManifest ?? catalog ?? manifest;
-  if (!data) return;
-  renderScopeTabs(data);
-  const scoped = scopedUI(data), kind = scoped ? scopeKind(data.scope) : null;
-  const focusKey = document.activeElement?.dataset.navkey;
-  const query = $("#search").value.trim().toLowerCase(), nodes = [];
-  const searchLabel = tokenManifest ? 'Find tokens' : 'Find assets';
-  $('#search').placeholder = `${searchLabel}…`;
-  $('#search').setAttribute('aria-label', searchLabel);
-  $('#modules').setAttribute('aria-label', tokenManifest ? 'Token categories' : 'Design modules');
-  $(".gallery").classList.toggle('searching', !tokenManifest && !!query);
-  $("#search-clear").hidden = !query; $("#search-key").hidden = !!query;
-  if (tokenManifest) {
-    const addCategory = (label, glyph, count, category) => {
-      const button = makeRow(glyph, label, count, `tree-row ${category ? 'token-category' : 'token-all'}`);
-      button.dataset.navkey = `token:${label}`;
-      button.setAttribute('aria-current', String(tokenCategory === category));
-      button.onclick = () => {
+  const rendered = renderNavigation(
+    { tokenManifest, catalog, manifest, tokenCategory, tokenList, selected, selectedForm, expanded, groups },
+    {
+      changeScope, bindTooltip, renderNav,
+      chooseCategory(category) {
         tokenCategory = category;
         if (!tokenList) {
           if (!category) {
@@ -688,111 +507,33 @@ function renderNav() {
         }
         $('.token-scroll').scrollTop = 0;
         renderNav();
-      };
-      nodes.push(button);
-    };
-    addCategory('All tokens', 'layout-grid', data.tokenGroups.reduce((total, group) => total + group.rows.length, 0), null);
-    const rule = document.createElement('div'); rule.className = 'rule'; nodes.push(rule);
-    for (const {label, glyph, rows} of data.tokenGroups) addCategory(label, glyph, rows.length, label);
-    if (!tokenList && data.motionPatternCount && !data.tokenGroups.some(group => group.label === 'Motion'))
-      addCategory('Motion', 'timer', data.motionPatternCount, 'Motion');
-    renderTokenTable($('#token-catalog'), data, tokenCategory, query, copyError => {
-      if (copyError) error(`Cannot copy token name: ${copyError.message}`);
-      else if ($('#error').textContent.startsWith('Cannot copy token name:')) error('');
-    });
-  } else if (query) {
-    const results = searchResults(query), heading = document.createElement('h3');
-    heading.className = 'search-count';
-    heading.textContent = results.length === 0 && data.scope && data.scope !== 'all'
-      ? `0 results in ${scopeLabel(data.scope)}`
-      : `${results.length} ${results.length === 1 ? 'result' : 'results'}`;
-    nodes.push(heading);
-    if (results.length === 0 && data.scope && data.scope !== 'all') {
-      const expand = makeRow('layout-grid', 'Search All designs', undefined, 'tree-row search-result');
-      expand.dataset.navkey = 'search:all';
-      expand.onclick = () => changeScope('all');
-      nodes.push(expand);
-    }
-    for (const { a, p } of results) {
-      const name = displayName(a);
-      const component = a.component ?? a.path.startsWith('components/');
-      const button=makeRow(component?'component':'app-window',p ? `${name} · ${p.name}` : name,p ? 'form' : a.parts ? `${a.parts.length} ${component?'forms':'frames'}` : undefined,'tree-row search-result');
-      button.dataset.navkey=`search:${a.path}:${p?.id ?? ''}`;
-      button.setAttribute('aria-current',String(selected===a.path && (!p || selectedForm===p.id)));
-      button.onclick=()=>navigate(()=>p ? inspectForm(a,p) : focusAsset(assets.find(item=>item.path===a.path)));
-      if (scoped && kind!=='asset' && !p) {
-        const row=document.createElement('div');row.className='scope-row';
-        row.append(button,scopeAction('asset',a.path,name));nodes.push(row);
-      } else nodes.push(button);
-    }
-  } else if (kind === 'asset') {
-    const a=manifest?.scope===data.scope ? manifest.assets[0] : null;
-    for (const p of a?.parts ?? []) {
-      const button=makeRow('app-window',p.name);
-      button.dataset.navkey=`form:${p.name}`;
-      button.setAttribute('aria-current',String(selectedForm===p.id));
-      button.onclick=()=>navigate(()=>inspectForm(a,p));
-      nodes.push(button);
-    }
-  } else if (kind === 'group') {
-    for (const a of data.assets) nodes.push(navFile(a,{isolate:true}));
-  } else {
-    if (!scoped) {
-      const all=makeRow('layout-grid','All designs',data.assets.length); all.id='all'; all.onclick=()=>navigate(fit); nodes.push(all);
-      const rule=document.createElement('div');rule.className='rule';nodes.push(rule);
-    }
-    (catalog ? groupAssets(catalog) : groups).forEach((g,i)=>{
-      const section=document.createElement('section'), row=document.createElement('div'), toggle=document.createElement('button'), button=document.createElement('button');
-      row.className=scoped?'group-row scope-row':'group-row'; toggle.innerHTML=icon(expanded.has(i)?'chevron-down':'chevron-right',12);
-      toggle.setAttribute('aria-label',`Toggle ${g.title}`);toggle.setAttribute('aria-expanded',String(expanded.has(i)));toggle.dataset.navkey=`toggle:${g.title}`;
-      toggle.onclick=()=>{expanded.has(i)?expanded.delete(i):expanded.add(i);renderNav()};
-      button.className='group-name';button.dataset.navkey=`group:${g.title}`;
-      const title=document.createElement('span'), count=document.createElement('span'); title.textContent=g.title;count.textContent=g.assets.length;count.className='count';button.append(title,count);
-      button.onclick=()=>navigate(()=>{remember();inspection=null;active=i;selected=null;selectedId=null;selectedForm=null;selectedElement=null;expanded.add(i);selection();frame(groups[i])});
-      row.append(toggle,button);section.append(row);
-      if (scoped) row.append(scopeAction('group',g.title,g.title));
-      if(expanded.has(i)) { const files=document.createElement('div');files.className='group-files';
-        for(const a of g.assets) files.append(navFile(a,{indent:true,isolate:scoped}));
-        section.append(files);
-      }
-      nodes.push(section);
-    });
-  }
-  $("#modules").replaceChildren(...nodes);
-  if(focusKey) $("#modules").querySelector(`[data-navkey="${CSS.escape(focusKey)}"]`)?.focus({preventScroll:true});
-  requestDraw();
+      },
+      focusFile: path => navigate(() => focusAsset(assets.find(asset => asset.path === path))),
+      focusForm: (asset, part) => navigate(() => inspectForm(asset, part)),
+      focusAll: () => navigate(fit),
+      focusGroup: index => navigate(() => {
+        remember();
+        inspection = null;
+        active = index;
+        selected = selectedId = selectedForm = selectedElement = null;
+        expanded.add(index);
+        selection();
+        frame(groups[index]);
+      }),
+      copyError(failure) {
+        if (failure) error(`Cannot copy token name: ${failure.message}`);
+        else if ($('#error').textContent.startsWith('Cannot copy token name:')) error('');
+      },
+    },
+  );
+  if (rendered) requestDraw();
 }
-function renderRelationships(source) {
-  const basename = path => assetTitle(path);
-  for (const [id,direction] of [['uses','uses'],['used-by','usedBy']]) {
-    const entries=relatedSources(manifest?.relationships ?? {},source,direction), directories=new Map();
-    for (const entry of entries) {
-      const directory=entry.path.split('/')[0];
-      if (!directories.has(directory)) directories.set(directory,[]);
-      directories.get(directory).push(entry);
-    }
-    const nodes=[];
-    for (const directory of [...directories.keys()].sort().reverse()) {
-      const group=document.createElement('section'),heading=document.createElement('h5');
-      heading.className='relationship-directory';heading.textContent=directory;group.append(heading);
-      for (const entry of directories.get(directory)) {
-        const via=entry.via.map(path=>basename(path)===basename(entry.path)?path.replace(/(\/index)?\.(tsx|mmd|svg)$/i,''):basename(path)).join(' → ');
-        const button=makeRow(directory==='surfaces'?'app-window':'component',basename(entry.path)+(via?` · via ${via}`:''),undefined,'tree-row relationship-row'+(entry.direct?'':' indirect'));
-        button.dataset.relatedPath=entry.path;button.dataset.direct=String(entry.direct);
-        button.title=entry.path+(entry.via.length?` via ${entry.via.join(' → ')}`:'');
-        button.setAttribute('aria-label',`Open ${entry.path}`+(via?` via ${via}`:''));
-        button.onclick=()=>navigate(()=>{
-          const item=assets.find(a=>a.path===entry.path);
-          if (item) focusAsset(item);
-          else changeScope(`asset:${entry.path}`,{target:{path:entry.path}});
-        });
-        group.append(button);
-      }
-      nodes.push(group);
-    }
-    if (!nodes.length) {const empty=document.createElement('p');empty.className='relationship-empty';empty.textContent='None';nodes.push(empty)}
-    $('#'+id).replaceChildren(...nodes);
-  }
+function focusRelated(path) {
+  navigate(() => {
+    const item = assets.find(asset => asset.path === path);
+    if (item) focusAsset(item);
+    else changeScope(`asset:${path}`, { target: { path } });
+  });
 }
 const playableFrames = new Map();
 let motionProjection;
@@ -945,12 +686,7 @@ function setFrameFilter(value, focus = true, loadCanvas = true) {
   closeFilterMenu();
   if (value !== frameFilter) {
     viewGeneration++;
-    queued = queued.filter(entry => {
-      if (entry.derived === undefined) return true;
-      if (cache.get(entry.key) === entry) cache.delete(entry.key);
-      entry.finish();
-      return false;
-    });
+    previews.cancelDerived();
     frameFilter = value;
     const url = new URL(location.href);
     if (value !== 'playable') {
@@ -1120,7 +856,7 @@ function selection() {
       return button;
     }));
     if (!forms.length) {const empty=document.createElement('p');empty.className='relationship-empty';empty.textContent='No matching frames';$('#forms').append(empty)}
-    renderRelationships(a.path);
+    renderRelationships(manifest?.relationships ?? {}, a.path, focusRelated);
   }
   updateOutlines();requestDraw();save();
 }
@@ -1369,7 +1105,7 @@ function commit(next) {
   }, 150);
 }
 function requestDraw(_labelsChanged = true, drawingChanged = true) {
-  drawingDirty ||= drawingChanged;
+  if (drawingChanged) painter.invalidate();
   if (!raf) raf = requestAnimationFrame(draw);
 }
 function visible(a, margin = 0) {
@@ -1380,102 +1116,6 @@ function visible(a, margin = 0) {
     view.y + a.y * view.scale < height + margin
   );
 }
-function rounded(x, y, w, h, r, fill) {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fill();
-}
-function assetURL(a, p) {
-  return `${a.path}|${effectiveTheme}|${a.version}|${p.id}${a.onlyFrame ? `|frame:${a.onlyFrame}` : ''}`;
-}
-function ensureImage(a, p) {
-  const key = assetURL(a, p);
-  let e = cache.get(key);
-  if (e) {
-    e.used = performance.now();e.asset=a;e.part=p;
-    return e;
-  }
-  e = { key, asset: a, part: p, theme:effectiveTheme, used: performance.now(), state: "queued" };
-  e.done = new Promise(resolve => { e.finish = resolve; });
-  cache.set(key, e);
-  queued.push(e);
-  queueMicrotask(pump);
-  return e;
-}
-function pump() {
-  if(moving || loading >= 3 || !queued.length)return;
-  if (frameFilter === 'all') queued.sort((a,b)=>Number(visible(b.asset))-Number(visible(a.asset))||
-    Math.hypot(view.x+(a.asset.x+a.asset.width/2)*view.scale-width/2,view.y+(a.asset.y+a.asset.height/2)*view.scale-height/2)-
-    Math.hypot(view.x+(b.asset.x+b.asset.width/2)*view.scale-width/2,view.y+(b.asset.y+b.asset.height/2)*view.scale-height/2));
-  while (loading < 3 && queued.length) {
-    const next = frameFilter === 'all' ? 0 : queued.findIndex(entry => entry.derived === viewGeneration);
-    if (next === -1) break;
-    const [e] = queued.splice(next, 1);
-    if (cache.get(e.key) !== e) { e.finish(); continue; }
-    loading++;e.state='loading';
-    void loadPreview(e);
-  }
-}
-async function loadPreview(e) {
-  const endPreview = globalThis.__adgTiming?.span('preview', e.asset.path, {crop:e.part.id});
-  let url,local=false;
-  const theme=e.theme??effectiveTheme;
-  const generated=async restore=>{
-    if(cache.get(e.key)!==e)throw new DOMException('Preview superseded','AbortError');
-    const asset=await sourceFor(e.asset,theme);
-    if(e.asset.hash&&asset.hash!==e.asset.hash)throw Object.assign(Error('Preview superseded'),{name:'AbortError',waitForRevision:true});
-    if(restore)persistSource(asset,theme);
-    while(moving)await new Promise(resolve=>setTimeout(resolve,16));
-    await (globalThis.scheduler?.yield?.()??new Promise(resolve=>setTimeout(resolve,0)));
-    local=true;
-    return imageURL(asset,e.part,source=>{
-      if(!asset.hash || asset.onlyFrame)return;
-      const saved=asset.cacheWrite??Promise.resolve(true);
-      void saved.then(ok=>{
-        if(!ok)return;
-        const query=new URLSearchParams({theme,context:metadataContext(),crop:e.part.id});
-        return cacheWrite(`preview/${asset.hash}?${query}`,source,true);
-      });
-    });
-  };
-  const decode=async source=>{
-    if(cache.get(e.key)!==e)return;
-    while(moving)await new Promise(resolve=>setTimeout(resolve,16));
-    const img=new Image();e.image=img;img.decoding='async';
-    if (e.visiblePriority) img.fetchPriority='high';
-    img.src=source;
-    const endDecode = globalThis.__adgTiming?.span('decode', e.asset.path, {crop:e.part.id});
-    try { await img.decode();e.state='ready'; } finally {endDecode?.();}
-  };
-  try {
-    const cached=e.asset.hash&&e.asset.previewIds?.[theme]?.includes(e.part.id);
-    if(cached) {
-      const address=previewAddress(e.asset,theme,e.part.id);
-      url=keyURL(address);
-      try {await decode(url)}
-      catch(failure) {
-        const response=await dataFetch(address);
-        if(response.ok){local=true;url=URL.createObjectURL(await response.blob());await decode(url);}
-        else if(response.status===404){url=await generated(true);await decode(url);}
-        else throw failure;
-      }
-    } else {url=await generated(false);await decode(url);}
-  } catch(failure) {
-    e.state='error';
-    if(failure.name==='AbortError'&&!failure.waitForRevision&&cache.get(e.key)===e)cache.delete(e.key);
-    if(failure.name!=='AbortError'&&cache.get(e.key)===e&&theme===effectiveTheme&&manifest?.assets.some(a=>a.path===e.asset.path&&a.version===e.asset.version))
-      error(`Cannot render ${e.asset.path}: ${failure.message}`);
-  } finally {
-    endPreview?.({state:e.state});
-    if(local&&url)URL.revokeObjectURL(url);
-    e.finish();
-    loading--;
-    if (frameFilter === 'all') requestDraw(false);
-    pump();
-  }
-}
-
 async function drawCardPreview({ asset, part }, canvas) {
   const unavailable = () => {
     canvas.dataset.preview = 'unavailable';
@@ -1517,54 +1157,18 @@ async function drawCardPreview({ asset, part }, canvas) {
   canvas.getContext('2d').drawImage(entry.image, (part.x - crop.x) * sx, (part.y - crop.y) * sy,
     part.width * sx, part.height * sy, 0, 0, canvas.width, canvas.height);
   canvas.dataset.preview = 'ready';
-  if (cache.size > 100) {
-    const pending = new Set([...cache.values()].filter(e => e.state === 'queued' || e.state === 'loading').map(e => e.key));
-    evictPreviews(cache, pending);
-  }
+  previews.evictPending();
 }
 
-function thumbnail(e, upgrade = false) {
-  const scale = Math.min(2, view.scale) * dpr;
-  const limit = Math.min(scale, 4096 / Math.max(e.part.width, e.part.height));
-  if (e.bitmap && (!upgrade || e.bitmapScale >= limit)) return e.bitmap;
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(e.part.width * limit));
-  c.height = Math.max(1, Math.ceil(e.part.height * limit));
-  const preview = c.getContext('2d');
-  preview.drawImage(e.image, 0, 0, c.width, c.height);
-  e.bitmap = c;
-  e.bitmapScale = limit;
-  return c;
-}
-function placements(a) { return a.shown.map(part => ({ part, x: a.x, y: a.y })); }
-let backgroundKey;
-function drawBackground() {
-  const color = backgroundColor(), key = `${width}|${height}|${dpr}|${color}|${palette.dot}`;
-  if (key !== backgroundKey) {
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = Math.round(20 * dpr);
-    const c = tile.getContext('2d');
-    c.scale(dpr, dpr);
-    c.fillStyle = color; c.fillRect(0, 0, 20, 20);
-    c.fillStyle = palette.dot; c.beginPath(); c.arc(1, 1, 1, 0, Math.PI * 2); c.fill();
-    const pattern = backgroundContext.createPattern(tile, 'repeat');
-    pattern.setTransform(new DOMMatrix().scale(1 / dpr));
-    background.width = Math.round(width * dpr); background.height = Math.round(height * dpr);
-    backgroundContext.setTransform(dpr, 0, 0, dpr, 0, 0);
-    backgroundContext.fillStyle = pattern;
-    backgroundContext.fillRect(0, 0, width, height);
-    backgroundKey = key;
-  }
-}
 function draw() {
   const endDrawing = globalThis.__adgTiming?.span('drawing');
   raf = 0;
-  drawBackground();
+  painter.drawBackground(width, height, dpr, backgroundColor(), palette.dot);
   if (frameFilter !== 'all' && !tokenManifest) {
     window.__adg.ready = !!manifest && !manifest.loading && !arranger.pending;
     window.__adg.revision = manifest?.revision;
     if (window.__adg.ready && manifest?.directory) void recordVisit(manifest.directory);
-    if (!moving && queued.length) pump();
+    pump();
     endDrawing?.();
     return;
   }
@@ -1585,65 +1189,10 @@ function draw() {
     endDrawing?.(); return;
   }
   const displayed = manifest?.renderTheme === effectiveTheme ? inspection ? [inspection] : assets : [];
-  const dx = view.x - (drawingView?.x ?? 0), dy = view.y - (drawingView?.y ?? 0);
-  const reuse = !drawingDirty && drawingView?.scale === view.scale &&
-    Math.abs(dx) <= drawingMargin && Math.abs(dy) <= drawingMargin;
-  if (!reuse) {
-    const zooming = moving && drawingView?.scale !== view.scale;
-    drawingMargin = zooming || manifest?.loading ? 0 : Math.ceil(Math.min(width, height) / 4);
-    const bufferWidth = Math.round((width + drawingMargin * 2) * dpr), bufferHeight = Math.round((height + drawingMargin * 2) * dpr);
-    if (canvas.width !== bufferWidth || canvas.height !== bufferHeight) {
-      canvas.width = bufferWidth; canvas.height = bufferHeight;
-      canvas.style.width = `${width + drawingMargin * 2}px`; canvas.style.height = `${height + drawingMargin * 2}px`;
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width + drawingMargin * 2, height + drawingMargin * 2);
-    ctx.save(); ctx.translate(view.x + drawingMargin, view.y + drawingMargin); ctx.scale(view.scale, view.scale);
-    const boardPalette = boardLayer.palette();
-    if (!inspection) for (const g of groups) {
-      if (!visible(g, drawingMargin)) continue;
-      rounded(g.x, g.y, g.width, g.height, 0, boardPalette.surface || palette.surface);
-      for (const section of g.blocks) for (const specimen of section.frames) {
-        const well = specimen.well;
-        rounded(g.x+section.x+well.x, g.y+section.y+well.y, well.w, well.h, parseFloat(boardPalette["radius-card"]) || 12, boardPalette.canvas || palette.canvas);
-      }
-    }
-    let ready = 0, count = 0;
-    for (const a of displayed) {
-      if (!visible(a, drawingMargin)) continue;
-
-      const parts = placements(a).map(pos => ({ ...pos, image: ensureImage(a, a.previewCrop ?? pos.part) }));
-      ctx.save();
-      const well = a.well ?? a;
-      ctx.beginPath();
-      ctx.roundRect(well.x, well.y, well.width, well.height, parseFloat(boardPalette['radius-card']) || 12);
-      ctx.clip();
-      const inViewport = visible(a);
-      for (const pos of parts) {
-        if (inViewport) count++;
-        const e = pos.image;
-        if (e.state !== 'ready') continue;
-        if (inViewport) ready++;
-        const source = moving ? thumbnail(e) : view.scale < .8 ? thumbnail(e, true) : e.image;
-        const crop = a.previewCrop ?? pos.part;
-        const paint = a.paintCrop ?? pos.part;
-        const sx = source.width / crop.width, sy = source.height / crop.height;
-        ctx.drawImage(source, (paint.x-crop.x)*sx, (paint.y-crop.y)*sy, paint.width*sx, paint.height*sy,
-          pos.x+paint.x-pos.part.x, pos.y+paint.y-pos.part.y, paint.width, paint.height);
-        if (inViewport) globalThis.__adgTiming?.paint('first-content', {source:a.path,crop:pos.part.id});
-      }
-      ctx.restore();
-      if (a.layer?.toLowerCase() === 'surfaces' || a.path.startsWith('surfaces/')) {
-        ctx.strokeStyle = boardPalette.border || palette.border;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(a.x, a.y, a.width, a.height);
-      }
-    }
-    ctx.restore();
-    drawingReady = ready; drawingCount = count;
-    drawingView = { ...view }; drawingDirty = false;
-  }
-  canvas.style.transform = `translate(${view.x - drawingView.x - drawingMargin}px,${view.y - drawingView.y - drawingMargin}px)`;
+  const { drawingReady, drawingCount, drawingMargin } = painter.draw({
+    view, width, height, dpr, moving, loading: manifest?.loading, displayed, inspection, groups, palette,
+    readBoardPalette: () => boardLayer.palette(), visible, ensureImage,
+  });
   updateOutlines();
   boardLayer.camera(view, !!inspection || !!tokenManifest);
   const percentage = `${Math.round(view.scale * 100)}%`;
@@ -1656,12 +1205,8 @@ function draw() {
   window.__adg.visibleReady = drawingReady; window.__adg.visibleCount = drawingCount;
   if (window.__adg.ready && drawingCount > 0) globalThis.__adgTiming?.paint('visible-ready', {count:drawingCount});
   drawMap();
-  if(!moving&&queued.length)pump();
-  if (cache.size > 100) {
-    const activeKeys = new Set(displayed.filter(a => visible(a, drawingMargin))
-      .flatMap(a => placements(a).map(({part}) => assetURL(a, a.previewCrop ?? part))));
-    evictPreviews(cache, activeKeys);
-  }
+  pump();
+  previews.evictAround(displayed, drawingMargin);
   endDrawing?.();
 }
 function backgroundColor() { return backgroundChoice === 'theme' ? palette.canvas : backgroundColors[backgroundChoice]; }
@@ -2252,8 +1797,7 @@ async function applyManifest(data, force = false) {
   }
   window.__adg.ready = false;
   if (first) {
-    cache.clear();
-    queued = [];
+    previews.clear();
     selected = null;
     selectedId = null;
     selectedForm = null;selectedElement=null;
@@ -2294,7 +1838,7 @@ async function applyManifest(data, force = false) {
     const primed = new Set();
     for (const {item} of candidates.sort((a,b) => a.distance-b.distance)) {
       const crop = item.previewCrop ?? item.shown[0];
-      const key = assetURL(item,crop);
+      const key = previews.assetURL(item,crop);
       if (primed.has(key) || !item.previewIds?.[versionTheme]?.includes(crop.id)) continue;
       ensureImage(item,crop).visiblePriority = true;
       primed.add(key);
@@ -2374,12 +1918,12 @@ async function applyManifest(data, force = false) {
   if(versionTheme!==effectiveTheme){pending=true;return;}
   signal?.throwIfAborted();
   if(streamView&&view!==streamView)streamMoved=true;
-  for(const [key,entry] of prepared)if(!data.assets.some(a=>key===sourceKey(a,versionTheme,data.directory)||key===sourceKey(a,versionTheme==='dark'?'light':'dark',data.directory)))prepared.delete(key);
+  previews.pruneSources(data.assets, versionTheme, data.directory);
   const live=new Set(data.assets.flatMap(a=>['light','dark'].map(t=>sourceKey(a,t,data.directory))));
   for(const key of metadataCache.keys())if(!live.has(key))metadataCache.delete(key);
   manifest = { ...data, assets: results, relationships:relationshipGraph(data,results), renderTheme: versionTheme };
   tokenManifest = null;
-  if(streaming&&publishedCount)for(const entry of cache.values()){delete entry.bitmap;delete entry.bitmapScale;}
+  if(streaming&&publishedCount)previews.invalidateBitmaps();
   catalog = null;
   derivedLanding = false;
   layout(

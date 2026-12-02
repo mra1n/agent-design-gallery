@@ -1,80 +1,11 @@
 import { viewerBase } from './view-route.js';
+import { element, button, closeButton, authorName, timeLabel, messageMeta, label, secondaryTarget, replyCount, clamp, position, setStatus, makeStateBadge, editor, gutter } from './comment-elements.js';
+import { createCommentThread } from './comment-thread.js';
 
 const endpoint = 'api/comments';
 const dragThreshold = 5;
 const pinHeight = 26;
-const gutter = 8;
 const noticeTimeoutMs = 4000;
-const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-function button(text, className, action) {
-  const node = element('button', className, text);
-  node.type = 'button';
-  node.addEventListener('click', action);
-  return node;
-}
-
-function closeButton(label, action) {
-  const node = button('×', 'adg-comment-close', action);
-  node.setAttribute('aria-label', label);
-  return node;
-}
-
-function authorName(author) {
-  return author?.kind === 'user' ? 'You' : author?.name ?? author ?? 'Unknown';
-}
-
-function timeLabel(value) {
-  const node = element('time', 'adg-comment-meta');
-  const date = new Date(value);
-  if (!value || !Number.isFinite(+date)) return node;
-  node.dateTime = date.toISOString();
-  node.title = date.toLocaleString();
-  const seconds = (+date - Date.now()) / 1000;
-  const [unit, duration] = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]]
-    .find(([, duration]) => Math.abs(seconds) >= duration) ?? ['second', 1];
-  node.textContent = relativeTime.format(Math.trunc(seconds / duration), unit);
-  return node;
-}
-
-function messageMeta(message) {
-  const node = element('div', 'adg-comment-message-meta');
-  node.append(element('strong', null, authorName(message.author)), timeLabel(message.at));
-  if (message.editedAt) node.append(element('span', 'adg-comment-meta', 'Edited'));
-  return node;
-}
-
-function label(thread) {
-  return thread.target?.label || thread.anchor?.frame || thread.anchor?.source || thread.anchor?.chapter || 'Board';
-}
-
-function secondaryTarget(thread) {
-  const primary = label(thread);
-  const detail = thread.target?.displayName;
-  return detail && detail !== primary ? detail : '';
-}
-
-function replyCount(thread) {
-  const count = Math.max(0, thread.messages.length - 1);
-  return `${count} ${count === 1 ? 'reply' : 'replies'}`;
-}
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function position(node, x, y) {
-  node.style.left = `${x}px`;
-  node.style.top = `${y}px`;
-}
-
 function placeCard(node, anchor, width, height, panelBox) {
   const cardWidth = node.offsetWidth;
   const cardHeight = node.offsetHeight;
@@ -108,86 +39,6 @@ function fanOut(point, width, occupied, viewportWidth, viewportHeight) {
     }
   }
   return origin;
-}
-
-function setStatus(node, text = '') {
-  node.textContent = text;
-  node.hidden = !text;
-}
-
-function makeStateBadge(state = 'changed') {
-  const node = element('span', 'adg-comment-changed', state === 'missing' ? 'Missing' : 'Changed');
-  node.dataset.state = state;
-  return node;
-}
-
-function makeConfirmBar(promptText, onConfirm, onCancel) {
-  const bar = element('div', 'adg-comment-confirm');
-  const text = element('span', 'adg-comment-confirm-label', promptText);
-  const actions = element('div', 'adg-comment-confirm-actions');
-  const cancel = button('Cancel', 'adg-comment-action', onCancel);
-  const confirm = button('Delete', 'adg-comment-action adg-comment-danger-button', async () => {
-    confirm.disabled = true;
-    cancel.disabled = true;
-    try {
-      await onConfirm();
-    } finally {
-      if (bar.isConnected) {
-        confirm.disabled = false;
-        cancel.disabled = false;
-      }
-    }
-  });
-  actions.append(cancel, confirm);
-  bar.append(text, actions);
-  return { bar, cancel, confirm };
-}
-
-function editor(placeholder, action, onSubmit) {
-  const form = element('form', 'adg-comment-editor');
-  const field = element('textarea');
-  field.placeholder = placeholder;
-  field.setAttribute('aria-label', placeholder);
-  field.maxLength = 10000;
-  field.rows = 3;
-  const status = element('p', 'adg-comment-error');
-  status.setAttribute('role', 'alert');
-  status.hidden = true;
-  const submit = element('button', 'adg-comment-action adg-comment-primary', action);
-  submit.type = 'submit';
-  submit.disabled = true;
-  submit.title = '⌘↩';
-  submit.setAttribute('aria-keyshortcuts', 'Meta+Enter Control+Enter');
-  const actions = element('div', 'adg-comment-editor-actions');
-  actions.append(submit);
-  form.append(field, status, actions);
-  let pending = false;
-  function update() { submit.disabled = pending || !field.value.trim(); }
-  field.addEventListener('input', update);
-  field.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    form.requestSubmit();
-  });
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    pending = true;
-    field.readOnly = true;
-    setStatus(status);
-    update();
-    try {
-      await onSubmit(field.value);
-    } catch (error) {
-      setStatus(status, error.message || 'Could not save the comment.');
-    } finally {
-      pending = false;
-      field.readOnly = false;
-      update();
-    }
-  });
-  return { form, field, actions, update, pending: () => pending };
 }
 
 export function createComments({
@@ -248,7 +99,6 @@ export function createComments({
   let previewId = null;
   let draft = null;
   let card = null;
-  let menu = null;
   let drag = null;
   let navigation = 0;
   let version = 0;
@@ -617,7 +467,7 @@ export function createComments({
       const thread = threads.get(card.id);
       const point = locations.get(card.id);
       if (thread) {
-        if (!geometryOnly) updateCard(card, thread, threadState(thread, point));
+        if (!geometryOnly) card.update(thread, threadState(thread, point));
         const fallback = (rowNodes.get(card.id) ?? panelButton).getBoundingClientRect();
         placeCard(card.node, positions.get(card.id) ?? point ?? { x: fallback.left, y: fallback.bottom }, width, height, panelBox);
       }
@@ -628,7 +478,7 @@ export function createComments({
       position(draft.pin, point.x, point.y);
       placeCard(draft.node, point, width, height, panelBox);
     }
-    renderMenu();
+    card?.renderMenu();
   }
 
   function placement(target) {
@@ -690,7 +540,7 @@ export function createComments({
   }
 
   function dismiss() {
-    const closedMenu = closeMenu(false);
+    const closedMenu = card?.closeMenu();
     const closedCard = closeThread(false);
     const closedDraft = draft && !draft.editor.pending() && !draft.editor.field.value.trim() ? closeDraft(false) : false;
     if (closedMenu || closedCard || closedDraft) {
@@ -711,53 +561,11 @@ export function createComments({
     return false;
   }
 
-  function closeMenu(restore = false) {
-    if (!menu) return false;
-    const previous = menu;
-    menu = null;
-    previous.list.remove();
-    previous.button.setAttribute('aria-expanded', 'false');
-    if (restore) previous.button.focus({ preventScroll: true });
-    return true;
-  }
-
-  function renderMenu() {
-    if (!menu) return;
-    const anchor = menu.button.getBoundingClientRect();
-    const bounds = menu.button.closest('.adg-comment-messages')?.getBoundingClientRect();
-    if (bounds && (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom)) { closeMenu(); return; }
-    const { offsetWidth, offsetHeight } = menu.list;
-    const y = anchor.bottom + offsetHeight + gutter <= window.innerHeight ? anchor.bottom : anchor.top - offsetHeight;
-    position(menu.list, clamp(anchor.right - offsetWidth, gutter, window.innerWidth - offsetWidth - gutter),
-      clamp(y, gutter, window.innerHeight - offsetHeight - gutter));
-  }
-
-  function makeMenu(name, actions) {
-    const wrapper = element('div', 'adg-comment-menu-wrapper');
-    const items = element('div', 'adg-comment-menu');
-    const trigger = button('⋯', 'adg-comment-close', () => {
-      if (menu?.button === trigger) { closeMenu(); return; }
-      closeMenu();
-      menu = { wrapper, list: items, button: trigger };
-      trigger.setAttribute('aria-expanded', 'true');
-      layer.append(items);
-      renderMenu();
-      items.firstElementChild?.focus({ preventScroll: true });
-    });
-    trigger.setAttribute('aria-label', name);
-    trigger.setAttribute('aria-expanded', 'false');
-    for (const [title, action, destructive] of actions) {
-      items.append(button(title, destructive ? 'adg-comment-danger' : null, () => { closeMenu(true); action(trigger); }));
-    }
-    wrapper.append(trigger);
-    return wrapper;
-  }
-
   function closeThread(restore) {
     if (!card) return false;
     const previous = card;
     card = null;
-    closeMenu();
+    previous.closeMenu();
     previous.node.remove();
     if (restore) {
       const pin = pinNodes.get(previous.id)?.pin;
@@ -788,209 +596,26 @@ export function createComments({
       setPanel(true);
     }
     previewId = null;
-    card = makeCard(id, from);
+    card = createCommentThread({
+      id, from, layer, readThread: () => threads.get(id), mutate, render,
+      close() { navigation++; closeThread(true); render(); },
+      draftText: replyDrafts.get(id) ?? '',
+      saveDraft: text => replyDrafts.set(id, text),
+      async submitReply(message, reply) {
+        await mutate('reply', { id, message });
+        if (replyDrafts.get(id) !== message) return;
+        replyDrafts.delete(id);
+        reply.field.value = '';
+        if (card?.id === id && card.reply !== reply) {
+          card.reply.field.value = '';
+          card.reply.update();
+        }
+      },
+    });
     layer.append(card.node);
     render();
     card.node.focus({ preventScroll: true });
     return true;
-  }
-
-  function commentURL(thread) {
-    const current = new URL(window.location.href);
-    const url = thread.link ? new URL(thread.link) : new URL(current.href);
-    const reviewPage = document.querySelector('#review-page');
-    const onReview = Boolean(reviewPage && !reviewPage.hidden);
-    if (onReview && current.searchParams.has('base')) url.searchParams.set('base', current.searchParams.get('base'));
-    else url.searchParams.delete('base');
-    url.pathname = viewerBase(url.pathname);
-    for (const parameter of ['scope', 'group', 'asset', 'frame', 'element']) url.searchParams.delete(parameter);
-    url.searchParams.set('comment', thread.number);
-    url.hash = '';
-    return url.href;
-  }
-
-  function cancelConfirm(view, restore = false) {
-    if (!view?.confirm) return false;
-    const previous = view.confirm;
-    view.confirm = null;
-    if (previous.row) {
-      delete previous.row.dataset.content;
-      view.threadMessages = null;
-    } else {
-      previous.bar.remove();
-    }
-    if (restore && previous.trigger?.isConnected) previous.trigger.focus({ preventScroll: true });
-    return true;
-  }
-
-  function confirmDeleteThread(view, trigger) {
-    stopEditing(view);
-    cancelConfirm(view, false);
-    const { bar, confirm } = makeConfirmBar(
-      'Delete thread?',
-      () => view.safely(() => mutate('delete-thread', { id: view.id })),
-      () => { cancelConfirm(view, true); render(); },
-    );
-    view.confirm = { kind: 'thread', bar, trigger };
-    view.messages.before(bar);
-    render();
-    confirm.focus({ preventScroll: true });
-  }
-
-  function confirmDeleteMessage(view, thread, message, row, trigger) {
-    stopEditing(view);
-    cancelConfirm(view, false);
-    const { bar, confirm } = makeConfirmBar(
-      'Delete message?',
-      async () => {
-        await view.safely(() => mutate('delete', { id: thread.id, messageId: message.id }));
-        if (view.confirm?.messageId === message.id) cancelConfirm(view, false);
-      },
-      () => { cancelConfirm(view, true); render(); },
-    );
-    view.confirm = { kind: 'message', messageId: message.id, row, bar, trigger };
-    row.append(bar);
-    render();
-    confirm.focus({ preventScroll: true });
-  }
-
-  function makeCard(id, from) {
-    const node = element('section', 'adg-comment-card adg-comment-thread');
-    node.tabIndex = -1;
-    const title = element('h2');
-    const targetLabel = element('p', 'adg-comment-target adg-comment-meta');
-    targetLabel.hidden = true;
-    const stale = makeStateBadge();
-    const messages = element('div', 'adg-comment-messages');
-    messages.tabIndex = 0;
-    messages.setAttribute('aria-label', 'Messages');
-    messages.addEventListener('scroll', renderMenu);
-    node.addEventListener('scroll', renderMenu);
-    const resolution = element('p', 'adg-comment-resolution adg-comment-meta');
-    const status = element('p', 'adg-comment-error');
-    status.setAttribute('role', 'alert');
-    status.hidden = true;
-    const safely = async action => {
-      setStatus(status);
-      status.classList.remove('adg-comment-copied');
-      try { await action(); }
-      catch (error) { setStatus(status, error.message || 'Could not update the thread.'); }
-      if (node.isConnected) render();
-    };
-    let view;
-    const actions = makeMenu('Thread actions', [
-      ['Copy link', () => void safely(async () => {
-        await navigator.clipboard.writeText(commentURL(threads.get(id)));
-        status.classList.add('adg-comment-copied');
-        setStatus(status, 'Link copied.');
-      })],
-      ['Delete thread', trigger => confirmDeleteThread(view, trigger), true],
-    ]);
-    const close = closeButton('Close thread', () => { navigation++; closeThread(true); render(); });
-    const heading = element('header', 'adg-comment-card-header');
-    heading.append(title, stale, actions, close);
-    const reply = editor('Reply…', 'Reply', async message => {
-      await mutate('reply', { id, message });
-      if (replyDrafts.get(id) !== message) return;
-      replyDrafts.delete(id);
-      reply.field.value = '';
-      if (card?.id === id && card.reply !== reply) {
-        card.reply.field.value = '';
-        card.reply.update();
-      }
-    });
-    reply.field.value = replyDrafts.get(id) ?? '';
-    reply.update();
-    reply.field.addEventListener('input', () => replyDrafts.set(id, reply.field.value));
-    const resolve = button('Resolve', 'adg-comment-action', async () => {
-      resolve.disabled = true;
-      await safely(async () => {
-        const action = threads.get(id)?.status === 'resolved' ? 'reopen' : 'resolve';
-        await mutate(action, { id });
-      });
-      resolve.disabled = false;
-    });
-    reply.actions.prepend(resolve);
-    node.append(heading, targetLabel, messages, resolution, status, reply.form);
-    view = { id, from, node, title, targetLabel, stale, messages, resolution, reply, resolve, safely, threadMessages: null, edit: null, confirm: null };
-    return view;
-  }
-
-  function updateCard(view, thread, state) {
-    const title = `#${thread.number} ${label(thread)}`;
-    if (view.title.textContent !== title) {
-      view.title.textContent = title;
-      view.node.setAttribute('aria-label', title);
-    }
-    const detail = secondaryTarget(thread);
-    view.targetLabel.hidden = !detail;
-    if (view.targetLabel.textContent !== detail) view.targetLabel.textContent = detail;
-    view.stale.hidden = !state;
-    if (state) {
-      view.stale.textContent = state === 'missing' ? 'Missing' : 'Changed';
-      view.stale.dataset.state = state;
-    }
-    const resolved = thread.status === 'resolved';
-    view.resolve.textContent = resolved ? 'Reopen' : 'Resolve';
-    view.resolution.hidden = !resolved;
-    const resolution = resolved ? `Resolved by ${authorName(thread.resolvedBy)}` : '';
-    if (view.resolution.textContent !== resolution) view.resolution.textContent = resolution;
-    if (view.threadMessages === thread.messages) return;
-    view.threadMessages = thread.messages;
-    const nearEnd = view.messages.scrollHeight - view.messages.scrollTop - view.messages.clientHeight < 24;
-    const scrollTop = view.messages.scrollTop;
-    const rows = new Map([...view.messages.children].map(node => [node.dataset.messageId, node]));
-    if (menu && view.messages.contains(menu.wrapper)) closeMenu();
-    let previous = null;
-    for (const message of thread.messages) {
-      const row = rows.get(message.id) ?? element('article', 'adg-comment-message');
-      rows.delete(message.id);
-      row.dataset.messageId = message.id;
-      const content = JSON.stringify(message);
-      const locked = view.edit?.id === message.id || view.confirm?.messageId === message.id;
-      if (!locked && row.dataset.content !== content) {
-        row.dataset.content = content;
-        const meta = messageMeta(message);
-        if (message.author?.kind === 'user') meta.append(makeMenu('Message actions', [
-          ['Edit', () => editMessage(view, message, row)],
-          ['Delete', trigger => confirmDeleteMessage(view, thread, message, row, trigger), true],
-        ]));
-        row.replaceChildren(meta, element('p', 'adg-comment-message-text', message.text));
-      }
-      if (row !== (previous ? previous.nextElementSibling : view.messages.firstElementChild)) view.messages.insertBefore(row, previous ? previous.nextElementSibling : view.messages.firstElementChild);
-      previous = row;
-    }
-    for (const [id, row] of rows) {
-      if (view.edit?.id === id) view.edit = null;
-      if (view.confirm?.messageId === id) view.confirm = null;
-      row.remove();
-    }
-    view.messages.scrollTop = nearEnd ? view.messages.scrollHeight : scrollTop;
-  }
-
-  function stopEditing(view) {
-    if (!view.edit) return false;
-    delete view.edit.row.dataset.content;
-    view.edit = null;
-    view.threadMessages = null;
-    render();
-    return true;
-  }
-
-  function editMessage(view, message, row) {
-    cancelConfirm(view, false);
-    stopEditing(view);
-    const input = editor('Edit message', 'Save', async text => {
-      await mutate('edit', { id: view.id, messageId: message.id, message: text });
-      if (view.edit?.id === message.id) stopEditing(view);
-    });
-    input.field.value = message.text;
-    input.update();
-    input.actions.prepend(button('Cancel', 'adg-comment-action', () => stopEditing(view)));
-    view.edit = { id: message.id, row };
-    row.replaceChildren(messageMeta(message), input.form);
-    input.field.focus({ preventScroll: true });
-    render();
   }
 
   function removeThread(id) {
@@ -1061,7 +686,7 @@ export function createComments({
   function escape() {
     const hadNotice = !notice.hidden;
     if (hadNotice) showNotice();
-    const handled = cancelDrag() || closeMenu(true) || (card && cancelConfirm(card, true)) || (card && stopEditing(card)) || closeDraft(true) || closeThread(true);
+    const handled = cancelDrag() || card?.closeMenu(true) || card?.cancelConfirm(true) || card?.stopEditing() || closeDraft(true) || closeThread(true);
     if (handled || hadNotice) {
       if (handled) navigation++;
       render();
@@ -1090,7 +715,7 @@ export function createComments({
   }
 
   document.addEventListener('pointerdown', event => {
-    if (menu && !menu.wrapper.contains(event.target) && !menu.list.contains(event.target)) closeMenu();
+    card?.dismissMenuOutside(event.target);
   });
   for (const type of ['keydown', 'keyup']) document.addEventListener(type, event => {
     if (event.key !== 'Alt' || (!highlightPoint && !drag?.moved)) return;

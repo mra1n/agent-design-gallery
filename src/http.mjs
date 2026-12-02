@@ -14,10 +14,12 @@ export const viewerFiles = {
   '/relationships.js': 'relationships.js', '/selection.js': 'selection.js', '/style.css': 'style.css', '/tokens.css': 'tokens.css',
   '/token-catalog.js': 'token-catalog.js', '/motion-specimens.js': 'motion-specimens.js',
   '/comments.js': 'comments.js', '/comments.css': 'comments.css', '/comment-anchors.js': 'comment-anchors.js', '/context-menu.js': 'context-menu.js',
+  '/comment-elements.js': 'comment-elements.js', '/comment-thread.js': 'comment-thread.js',
   '/player.js': 'player.js', '/player.css': 'player.css', '/motion-identity.js': 'motion-identity.js',
   '/motion-flow.js': 'motion-flow.js', '/motion-scene.js': 'motion-scene.js', '/motion-paint.js': 'motion-paint.js',
   '/art-styles.js': 'art-styles.js',
   '/view-boards.js': 'view-boards.js', '/view-boards.css': 'view-boards.css',
+  '/view-canvas.js': 'view-canvas.js', '/view-navigation.js': 'view-navigation.js', '/view-previews.js': 'view-previews.js',
   '/recent-updates.js': 'recent-updates.js', '/view-route.js': 'view-route.js',
 };
 export const viewerFile = pathname => isViewPath(pathname) ? 'index.html' : viewerFiles[pathname];
