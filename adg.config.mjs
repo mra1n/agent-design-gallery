@@ -203,7 +203,7 @@ async function prepareBoardComments(page, state) {
 }
 
 export default {
-  requires: '>=0.16.0',
+  requires: '>=0.17.17',
   check: { strictLayers: true, strictMotion: true, lifecycle: true },
   compare: {
     port: Number(process.env.ADG_COMPARE_PORT ?? 5188),

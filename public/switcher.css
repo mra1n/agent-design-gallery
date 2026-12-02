@@ -25,7 +25,7 @@
 .switcher-instance-current { background:var(--surface-sunken); }
 .switcher-instance .switcher-row { flex:1; min-width:0; }
 .switcher-close:hover:not(:disabled) { color:var(--text); }
-.switcher-close[data-loading] .icon { animation:switcher-spin .9s linear infinite; }
+.switcher-close[data-loading] .icon { animation:switcher-spin var(--motion-spinner) var(--ease-spinner) infinite; }
 .switcher-labels { display:flex; flex-direction:column; flex:1; min-width:0; gap:4px; }
 .switcher-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; }
 .switcher-detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-meta); color:var(--text-secondary); }

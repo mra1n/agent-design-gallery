@@ -32,7 +32,7 @@ h2 { font-size:var(--text-section); font-weight:600; }
 #rescan { height:32px; display:inline-flex; align-items:center; gap:10px; padding:0 12px; flex:none; border-radius:var(--radius-field); background:var(--surface-sunken); font-weight:550; line-height:16px; }
 #rescan .icon { color:var(--text-secondary); }
 #rescan:disabled { opacity:.6; cursor:default; }
-#rescan:disabled[data-loading] .icon, .instance-close[data-loading] .icon { animation:hub-spin .9s linear infinite; }
+#rescan:disabled[data-loading] .icon, .instance-close[data-loading] .icon { animation:hub-spin var(--motion-spinner) var(--ease-spinner) infinite; }
 .hub-list { overflow:hidden; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
 .project-columns { display:grid; grid-template-columns:minmax(0,1fr) 144px 200px 148px; gap:24px; align-items:center; }
 .project-header { padding:12px 20px; border-bottom:1px solid var(--border); font-size:var(--text-caption); color:var(--text-tertiary); }

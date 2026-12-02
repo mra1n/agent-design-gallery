@@ -13,6 +13,7 @@
   --motion-switcher: 160ms;
   --motion-spinner: 900ms;
   --ease-switcher: ease-out;
+  --ease-spinner: linear;
 
   /* Shape */
   --radius-dialog: 16px;

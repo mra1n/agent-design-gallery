@@ -353,7 +353,7 @@ export function MotionPatternDetails({ standalone = false }: { standalone?: bool
         </div>
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body text-text-tertiary">
           <dt>Properties</dt><dd>transform</dd>
-          <dt>Parameters</dt><dd>duration <code>--motion-spinner</code> · 900ms<br />easing <code>--adg-motion-linear</code> · linear <span class="text-caption text-text">ADG default</span></dd>
+          <dt>Parameters</dt><dd>duration <code>--motion-spinner</code> · 900ms<br />easing <code>--ease-spinner</code> · linear</dd>
           <dt>Interrupt</dt><dd>cancel</dd>
           <dt>Reduced motion</dt><dd>static</dd>
         </dl>
@@ -373,7 +373,7 @@ export function MotionPatternCards({ expanded = false }: { expanded?: boolean })
             <p class="text-meta leading-[15px] text-text-tertiary">ambient · loop</p>
           </header>
           <SpinnerWell compact />
-          <div class="truncate font-mono text-meta leading-[18px]">900 ms · adg-motion-linear · <span class="font-ui text-caption">ADG default</span></div>
+          <div class="truncate font-mono text-meta leading-[18px]">900 ms · ease-spinner</div>
           <p class="self-center text-meta text-text-tertiary">Used in 4 places</p>
         </article>
         {expanded && <div class="col-span-full"><MotionPatternDetails /></div>}

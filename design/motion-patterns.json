@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "roles": {"easing-loop": "--ease-spinner"},
   "ignore": [
     {"file": "public/motion-paint.js", "match": "web:requestAnimationFrame", "within": "playTimeline", "reason": "Advances the prototype player clock. The played edge owns the motion."},
     {"file": "public/motion-specimens.js", "match": "web:animate", "within": "animateStage", "reason": "Runs the currently selected pattern specimen from its catalog parameters."},
@@ -14,7 +15,7 @@
       "action": "loop",
       "effect": "spin",
       "properties": ["transform"],
-      "parameters": {"duration": "--motion-spinner", "easing": "--adg-motion-linear"},
+      "parameters": {"duration": "--motion-spinner", "easing": "--ease-spinner"},
       "interrupt": "cancel",
       "reduced": "static",
       "consumers": [
