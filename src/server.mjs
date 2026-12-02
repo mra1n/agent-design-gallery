@@ -1,7 +1,9 @@
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 // License: Adapted from ARC's MIT License tooling/design-server.mjs.
-import { frameKey as motionFrameKey, motionFlows } from './toolkit/motion-flows.mjs';
+import { createServerMotion, playableLayers } from './server-motion.mjs';
+import { createRecentRoutes, isRecentRoute } from './server-recent.mjs';
+import { collectProject } from './server-project.mjs';
 import { changeComment, commentFile, commentRevision, listComments, readComment } from './comments.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { directLocal, viewerFile, shell, json } from './http.mjs';
@@ -11,7 +13,6 @@ import {
   writeFile,
   mkdir,
   readdir,
-  rm,
   stat,
   realpath,
 } from "node:fs/promises";
@@ -20,20 +21,19 @@ import path from "node:path";
 import os from "node:os";
 import { perfSpan } from './perf.mjs';
 
-import { createIndexStore } from './toolkit/index-store.mjs';
 import { createBuildStore } from './toolkit/build-store.mjs';
 import { CliError, asCliError } from './cli-output.mjs';
 import { cleanup } from './toolkit/results.mjs';
 import { createViewerCache } from './viewer-cache.mjs';
-import { refreshTypes, archFiles, isSourcePath, readGroups, sourceDirectories, isFeatureInternal } from './toolkit/project.mjs';
+import { refreshTypes, readGroups, sourceDirectories, isFeatureInternal } from './toolkit/project.mjs';
 import { loadConfig } from './toolkit/config.mjs';
 import { kitWatchDirectories } from './toolkit/kit/config.mjs';
 import { parseTokens } from './toolkit/tokens.mjs';
 import { tokenBoard } from './boards/token-board.mjs';
 import { loadMotionPatterns, motionPatternFile } from './toolkit/motion-patterns.mjs';
-import { motionCodeExcerpt, scanMotion } from './toolkit/motion-inventory.mjs';
+import { scanMotion } from './toolkit/motion-inventory.mjs';
 import { sourceRelationships } from '../public/relationships.js';
-import { assetLayer, resolveScope } from '../public/assets.js';
+import { resolveScope } from '../public/assets.js';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const tokenFile = 'tokens.css';
 function tokenSourcePath(directory, project) {
@@ -74,79 +74,10 @@ export async function startServer({
     revision = 0,
     closing = false,
     buildStore, viewerCache, codePaths=new Set();
-  const recentJobs = new Map();
-  const recentPages = new Map();
-  let historyRepository;
-  const motionOwners = new Map();
-  let motionFrames, playGraph, motionEdges;
-  async function indexMotion(project, directory, changed, inventory, reopening = false) {
-    playGraph = motionEdges = null;
-    if (!changed.size) return;
-    const summaries = await createIndexStore({
-      directory: path.join(stateDirectory, 'cache', digest(directory), 'motion-frames'),
-      persist: !readOnly
-    });
-    try {
-      for (const source of changed) {
-        if (!inventory.has(source)) { motionOwners.delete(source); continue; }
-        try {
-          const file = path.join(directory, source.replace(/\.tsx$/, '.motion.json'));
-          const { ino, size, ctimeNs } = await stat(file, { bigint: true });
-          const key = JSON.stringify([3, project.root, source, String(ino), String(size), String(ctimeNs)]);
-          const usesPatterns = (await readFile(file, 'utf8')).includes('"pattern"');
-          const saved = reopening && !usesPatterns && await summaries.get(key);
-          if (Array.isArray(saved?.frames) && Array.isArray(saved?.edges) && Array.isArray(saved?.declarations)) {
-            motionOwners.set(source, saved);
-            continue;
-          }
-          const { sourceMotion } = await import('./toolkit/play-endpoint.mjs');
-          const motion = sourceMotion(project, directory, source);
-          const frames = [...new Set(motion.records.map(r => r.edge.from.frame))];
-          const edges = motion.records.map(({ edge: { id, from, to, trigger, label } }) => ({ id, from, to, trigger, label }));
-          const entry = { frames, edges, declarations: motion.declarations };
-          motionOwners.set(source, { ...entry, motion });
-          if (!usesPatterns) await summaries.put(key, entry);
-        } catch (error) {
-          motionOwners.set(source, { error, frames: [] });
-        }
-      }
-      motionFrames = Object.fromEntries([...motionOwners].map(([source, row]) => [source, row.frames]));
-      playGraph = motionEdges = null;
-    } finally {
-      await summaries.close();
-    }
-  }
-  function boardMotionEdges(inventory = codePaths) {
-    if (motionEdges) return motionEdges;
-    const prefix = path.relative(activeProject.root, root).split(path.sep).join('/');
-    const base = prefix ? prefix + '/' : '';
-    const available = ref => ref.source.startsWith(base) && inventory.has(ref.source.slice(base.length));
-    const owners = [...motionOwners.keys()].sort().map(source => motionOwners.get(source));
-    const edges = owners.flatMap(row => row.edges ?? []);
-    const declarations = owners.flatMap(row => row.declarations ?? []);
-    const { byFrame } = motionFlows(edges.filter(edge => available(edge.from) && available(edge.to)).map(edge => ({ edge })), declarations);
-    motionEdges = edges.map(({ trigger, ...edge }) => {
-      const { on, key, value, target } = trigger;
-      const flow = byFrame.get(motionFrameKey(edge.from));
-      return {
-        ...edge,
-        trigger: { on, key, value, target: target.anchor ?? target.key ?? target.part },
-        ...(flow && { flow: { start: flow.start, id: flow.id, label: flow.label } }),
-      };
-    });
-    return motionEdges;
-  }
-  function playableLayers(assets, edges, sourcePrefix) {
-    const byPath = new Map(assets.map(asset => [asset.path, assetLayer(asset)]));
-    const prefix = sourcePrefix ? sourcePrefix + '/' : '';
-    const layer = ref => ref.source.startsWith(prefix) && byPath.get(ref.source.slice(prefix.length));
-    const playable = new Set();
-    for (const { from, to } of edges) {
-      const start = layer(from);
-      if (start && start === layer(to)) playable.add(start);
-    }
-    return [...playable];
-  }
+  const cacheDirectoryFor = directory => path.join(stateDirectory, 'cache', digest(directory));
+  const readProject = () => ({ root, activeProject, sources, codePaths });
+  const recent = createRecentRoutes({ readProject, baseManifest: () => baseManifest(), cacheDirectoryFor });
+  const motion = createServerMotion({ readProject, readOnly, sourceBuild, cacheDirectoryFor });
   const overlayStores = new Map(), overlayHashes = new Set();
   let resettingOverlays = false;
   const knownBuilds = new Map(), legacyDependencies = new Map(), failedSources=new Set(), dirtyBuilds=new Set();
@@ -239,49 +170,6 @@ export async function startServer({
     overlayHashes.add(built.hash);frameCounts.set(name,built.frames.length);
     return built;
   }
-  async function collect(base, relative = "", out = new Map(), sourceNames = sources, discoveredCode = new Set(), sidecars = new Set()) {
-    for (const entry of await readdir(path.join(base, relative), {
-      withFileTypes: true,
-    })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules" || (relative === "" && entry.name === "art" && !sourceNames.includes("art"))) continue;
-      const name = path.posix.join(relative, entry.name);
-      const file = path.join(base, name);
-      if (file === cacheRoot) continue;
-      if (entry.isDirectory()) await collect(base, name, out, sourceNames, discoveredCode, sidecars);
-      else if (entry.isFile()) {
-        if(name.endsWith('.motion.json')) sidecars.add(name.replace(/\.motion\.json$/,'.tsx'));
-        if(/\.[jt]sx?$/.test(name))discoveredCode.add(name);
-        if(!(/\.svg$/i.test(name)||isSourcePath(name,sourceNames)))continue;
-        const info = await stat(file);
-        const version = `${info.mtimeMs}-${info.size}`;
-        const old = base === root ? files.get(name) : undefined;
-        out.set(
-          name,
-          old?.stamp === version
-            ? old
-            : {
-                path: name,
-                name: path.basename(name, path.extname(name)),
-                version,
-                stamp: version,
-                size: info.size,
-                modifiedAt: info.mtimeMs,
-              },
-        );
-      }
-    }
-    return out;
-  }
-  async function collectProject(base, project, sourceNames, discoveredCode, sidecars) {
-    const out=await collect(base,'',new Map(),sourceNames,discoveredCode,sidecars);
-    if(project.design !== base) return out;
-    for(const file of archFiles(project.arch)) {
-      const name=path.relative(project.root,file).split(path.sep).join('/'),info=await stat(file),stamp=`${info.mtimeMs}-${info.size}`;
-      const old=files.get(name);
-      out.set(name,old?.stamp===stamp?old:{path:name,name:path.basename(name,'.mmd'),layer:'arch',version:stamp,stamp,size:info.size,modifiedAt:info.mtimeMs});
-    }
-    return out;
-  }
   function watchArch(project,base) {
     archWatcher?.close();archWatcher=null;
     const directory=project.archDirectory;
@@ -333,7 +221,9 @@ export async function startServer({
     const cacheDirectory = path.join(stateDirectory, 'cache');
     await mkdir(cacheDirectory, { recursive: true });
     cacheRoot = await realpath(cacheDirectory);
-    const nextCode=new Set(), sidecars=new Set(), nextFiles = await collectProject(next, project, nextSources, nextCode, sidecars),
+    const { files: nextFiles, codePaths: nextCode, sidecars } = await collectProject(next, {
+      project, sourceNames: nextSources, cacheRoot, previousFiles: files, reuseAssets: next === root,
+    }),
       nextGroups = await readGroups(next, nextSources);
 
     const cacheBase=path.join(cacheRoot,digest(next));
@@ -364,12 +254,11 @@ export async function startServer({
     );
     watcher?.close();
     watcher = nextWatcher;
-    for (const controller of recentJobs.keys()) controller.abort();
-    recentPages.clear();
-    historyRepository = null;
+    recent.reset();
     activeProject=project;watchArch(project,next);watchKit(project,next);
     root = next;
-    motionOwners.clear(); motionFrames=motionEdges=undefined; await indexMotion(project, next, sidecars, sidecars, true);
+    motion.reset();
+    await motion.indexMotion(project, next, sidecars, sidecars, true);
     commentsFile = await commentFile(project.root, commentStateDirectory);
     commentStamp = await readCommentStamp(commentsFile);
     tokenSource = hasTokens ? tokenSourcePath(next, project) : null;
@@ -404,23 +293,23 @@ export async function startServer({
       const base = root,
         project = await loadConfig(base),
         nextSources = project.design===base ? project.sources : sourceDirectories({design:base}),
-        nextCode=new Set(), sidecars=new Set(),
-        next = await collectProject(base,project,nextSources,nextCode,sidecars),
+        { files: next, codePaths: nextCode, sidecars } = await collectProject(base, {
+          project, sourceNames: nextSources, cacheRoot, previousFiles: files, reuseAssets: base === root,
+        }),
         nextGroups = await readGroups(base, nextSources);
       const tokensChanged = observed.includes(tokenFile);
       const patternsChanged = observed.includes(motionPatternFile);
       const hasTokens = tokensChanged ? (await readdir(base)).includes(tokenFile) : !!tokenSource;
       const nextTokenSource = hasTokens ? tokenSourcePath(base, project) : null;
       if (root !== base) return;
-      const changedMotion = new Set([...motionSources,...[...new Set([...sidecars,...motionOwners.keys()])].filter(name=>sidecars.has(name)!==motionOwners.has(name))]);
-      if (patternsChanged || tokensChanged) for (const source of sidecars) changedMotion.add(source);
+      const changedMotion = motion.changedSources(motionSources, sidecars, patternsChanged || tokensChanged);
       if(changedMotion.size) {
-        await indexMotion(project,base,changedMotion,sidecars);
+        await motion.indexMotion(project,base,changedMotion,sidecars);
         revision++;
-        const edges = boardMotionEdges(nextCode);
+        const edges = motion.boardMotionEdges(activeProject, root, nextCode);
         const assets = [...next.values()].filter(asset => !isFeatureInternal(asset.path, nextSources));
         const sourcePrefix = path.relative(project.root, base).split(path.sep).join('/');
-        emit({ revision, motionSources: [...changedMotion], motionFrames, motionEdges: edges,
+        emit({ revision, motionSources: [...changedMotion], motionFrames: motion.frames, motionEdges: edges,
           playableLayers: playableLayers(assets, edges, sourcePrefix) });
       }
       const stamps=[...new Set([...files.keys(),...next.keys()])].filter(name=>files.get(name)?.stamp!==next.get(name)?.stamp);
@@ -462,7 +351,7 @@ export async function startServer({
       files = next;
       tokenSource = nextTokenSource;
       codePaths=nextCode;
-      if (structural) playGraph = motionEdges = null;
+      if (structural) motion.invalidate();
       sources = nextSources;
       groups = nextGroups;
       revision++;
@@ -484,7 +373,7 @@ export async function startServer({
       : "Agent Design Gallery",
     assets: [...files.values()].filter(asset => !isFeatureInternal(asset.path, sources)).sort((a, b) => a.path.localeCompare(b.path)),
     groups,
-    ...(motionOwners.size ? {motionFrames, motionEdges: boardMotionEdges()} : {}),
+    ...(motion.hasOwners ? { motionFrames: motion.frames, motionEdges: motion.boardMotionEdges(activeProject, root, codePaths) } : {}),
     revision,
     recent: state.recent,
     theme: state.theme,
@@ -696,99 +585,9 @@ export async function startServer({
       const file = ['GET', 'HEAD'].includes(request.method) && viewerFile(url.pathname);
       if (file) return await shell(request, response, file, request.headers['x-adg-viewer-base']);
       if (!directLocal(request)) return json(response, 401, { error: 'Unauthorized' });
-      if (request.method === 'GET' && ['/api/recent-visit','/api/recent-updates','/api/recent-state','/api/recent-visual','/api/recent-frames'].includes(url.pathname)) {
-        if (!activeProject) return json(response,404,{error:'No project is open.'});
-        const { visitRevision, dirtyGeneration } = await import('./recent-history.mjs');
-        const visual = url.pathname === '/api/recent-visual';
-        const feed = url.pathname === '/api/recent-frames';
-        if (!feed && !visual && url.pathname !== '/api/recent-updates') {
-          const visit = await visitRevision(activeProject.root);
-          if (visit.branch && url.pathname === '/api/recent-state')
-            visit.generation = (await dirtyGeneration(activeProject.root,visit.head,activeProject.output)).generation;
-          return json(response,200,visit);
-        }
-        const day=Number(url.searchParams.get('day')), week=Number(url.searchParams.get('week'));
-        if (!Number.isSafeInteger(day) || !Number.isSafeInteger(week) || week<=0 || week>day || day-week>7*86400000)
-          return json(response,400,{error:'Invalid local period boundaries.'});
-        const offset = Number(url.searchParams.get('offset'));
-        if (feed && (!Number.isSafeInteger(offset) || offset < 0 || offset % 20 || offset > Number.MAX_SAFE_INTEGER - 20))
-          return json(response,400,{error:'Invalid recent frame offset.'});
-        const {runRecentJob} = await import('./recent-job.mjs');
-        const controller = new AbortController();
-        response.once('close',()=>controller.abort());
-        const sendEvent = event => { if (!response.destroyed) response.write(JSON.stringify(event)+'\n'); };
-        if (visual) {
-          response.writeHead(200, {'Content-Type':'application/x-ndjson','Cache-Control':'no-store'});
-          sendEvent({phase:'Preparing visual comparison'});
-        }
-        const scoped = feed && resolveScope(baseManifest(), sources, url.searchParams.get('scope') ?? 'all');
-        const since = url.searchParams.get('since');
-        let direct, cacheKey;
-        if (feed) {
-          const directory = root, started = performance.now();
-          const { root: projectRoot, archDirectory, output } = activeProject;
-          const config = { root: projectRoot, design: directory, sources, archDirectory, output };
-          const params = { day, week, since, latest: url.searchParams.get('latest') === '1', scope: scoped.scope,
-            visible: scoped.scope === 'all' ? [] : scoped.assets.map(asset => asset.path).sort(), frame: url.searchParams.get('frame') };
-          const { recentFrameState } = await import('./recent-frames.mjs');
-          const state = await recentFrameState(config, params, historyRepository);
-          if (controller.signal.aborted) return;
-          if (directory !== root) return json(response, 200, { stale: true });
-          if (!state.available) return json(response, 200, state);
-          historyRepository = state.dirty.repository;
-          if (offset && url.searchParams.get('snapshot') !== state.snapshot) return json(response, 200, { stale: true });
-          cacheKey = JSON.stringify([directory, state.snapshot, offset]);
-          const cached = recentPages.get(cacheKey), preparationMs = performance.now() - started;
-          if (cached) return json(response, 200, { ...cached, timings: { gitScanMs: preparationMs, frameDiffMs: 0, cached: true } });
-          direct = { feed, config, state, offset, preparationMs, ...params };
-        }
-        const job = runRecentJob({root:activeProject.root, directory:path.join(stateDirectory,'cache',digest(root),feed ? 'recent-frames' : 'recent'),
-          ...direct, day,week,since, visual:visual && {base:url.searchParams.get('from'),
-            head:url.searchParams.get('to'),generation:url.searchParams.get('generation')}},controller.signal,visual ? sendEvent : null);
-        recentJobs.set(controller,job);
-        // Why: Send leading JSON whitespace heartbeats so reverse proxies do not drop idle connections during cold comparisons.
-        const heartbeat = setInterval(() => {
-          if (!response.destroyed) {
-            if (!response.headersSent) response.writeHead(200, {'Content-Type':'application/json','Cache-Control':'no-store'});
-            response.write('\n');
-          }
-        },10000);
-        try {
-          const result = await job;
-          if (feed && !result.stale && !result.failures?.length) {
-            recentPages.set(cacheKey, result);
-            if (recentPages.size > 32) recentPages.delete(recentPages.keys().next().value);
-          }
-          if (!response.destroyed) {
-            if (visual) {sendEvent({result});response.end();}
-            else if (response.headersSent) response.end(JSON.stringify(result));
-            else json(response,200,result);
-          }
-        } catch (error) {
-          if (!response.headersSent) throw error;
-          if (!response.destroyed) response.end(JSON.stringify({error:error.message}));
-        } finally { clearInterval(heartbeat); recentJobs.delete(controller); }
-        return;
-      }
-      if (url.pathname === '/api/motion-code' && request.method === 'GET') {
-        if (!activeProject) return json(response, 404, { error: 'No project is open.' });
-        const config = { ...activeProject, design: root };
-        const line = Number(url.searchParams.get('line'));
-        const lines = motionCodeExcerpt(config, loadMotionPatterns(config), url.searchParams.get('source'), line);
-        return lines ? json(response, 200, { line, lines }) : json(response, 404, { error: 'Unknown motion consumer.' });
-      }
-      if (url.pathname === '/api/play' && request.method === 'GET') {
-        const source = url.searchParams.get('source'), frame = url.searchParams.get('frame');
-        if (!activeProject || !codePaths.has(source) || !source.endsWith('.tsx')) return json(response,404,{error:'Unknown playback source.'});
-        const indexed = motionOwners.get(source);
-        if (indexed?.error) throw indexed.error;
-        if (!url.searchParams.has('scene')) return json(response, 200, { available: indexed?.frames.includes(frame) ?? false });
-        const { playEndpoint, playbackGraph } = await import('./toolkit/play-endpoint.mjs');
-        playGraph ??= playbackGraph(activeProject, root, motionOwners, codePaths);
-        if (indexed?.error) throw indexed.error;
-        const result = await playEndpoint(activeProject, root, source, frame, url.searchParams.get('theme'), sourceBuild, playGraph);
-        return json(response, 200, result);
-      }
+      if (request.method === 'GET' && isRecentRoute(url.pathname)) return await recent.handle(url, response);
+      if (request.method === 'GET' && (url.pathname === '/api/motion-code' || url.pathname === '/api/play'))
+        return await motion.handle(url, response);
       if (url.pathname === '/api/comments') {
         if (request.method !== 'GET' && request.method !== 'POST') return json(response,405,{error:'Use GET or POST.'});
         if (request.method === 'POST' && request.headers.origin && ![`http://${host}`,`https://${host}`].includes(request.headers.origin)) return json(response,403,{error:'Cross-origin request refused.'});
@@ -940,8 +739,7 @@ export async function startServer({
   let closePromise;
   const close = () => closePromise ??= (async () => {
     closing = true;
-    for (const controller of recentJobs.keys()) controller.abort();
-    await Promise.allSettled(recentJobs.values());
+    await recent.close();
     clearTimeout(refreshTimer);
     clearInterval(commentTimer);
     let primary;
