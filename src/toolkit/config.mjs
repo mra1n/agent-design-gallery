@@ -133,5 +133,7 @@ export async function loadConfig(cwd = process.cwd(), { checkVersion = true, dis
   const arch = config.arch === false ? false : path.resolve(root,config.arch ?? 'arch');
   const design=path.resolve(root,config.design??'design');
   const kit = normalizeKitConfig(config.kit, root);
-  return { root, name: config.name ?? path.basename(root), requires: config.requires ?? null, compatible, archDirectory: arch, arch: arch && (config.arch !== undefined || archFiles(arch).length) ? arch : false, sources: sourceDirectories({...config,design}), design, output: path.resolve(root, config.output ?? 'output/design'), check:{archMaxEdges:30,importDirection:true,strictLayers:false,strictMotion:false,lifecycle:false,singleConsumer:true,...config.check}, compare, diff: resolveDiffPolicy(config.diff), ...(kit ? { kit } : {}) };
+  const sourceHygiene = config.check?.sourceHygiene === undefined ? undefined :
+    (await import('./source-hygiene.mjs')).normalizeSourceHygiene(config.check.sourceHygiene);
+  return { root, name: config.name ?? path.basename(root), requires: config.requires ?? null, compatible, archDirectory: arch, arch: arch && (config.arch !== undefined || archFiles(arch).length) ? arch : false, sources: sourceDirectories({...config,design}), design, output: path.resolve(root, config.output ?? 'output/design'), check:{archMaxEdges:30,importDirection:true,strictLayers:false,strictMotion:false,lifecycle:false,singleConsumer:true,...config.check,...(sourceHygiene ? { sourceHygiene } : {})}, compare, diff: resolveDiffPolicy(config.diff), ...(kit ? { kit } : {}) };
 }

@@ -26,7 +26,6 @@ for (const directory of directories) {
 }
 
 const javascript = /\.[cm]?js$/;
-const suppression = /\b(?:eslint-disable(?:-next-line|-line)?|nolint)\b|@ts-(?:ignore|expect-error|nocheck)\b/;
 const moduleSourceNodes = new Set(['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression']);
 function fail(message) {
   console.error(message);
@@ -65,9 +64,6 @@ for (const file of files.sort()) {
     const js = javascript.test(file);
     const plugins = js ? [] : file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'];
     const ast = parse(source, { sourceType: 'module', plugins, attachComment: false, createImportExpressions: true });
-    for (const comment of ast.comments) {
-      if (suppression.test(comment.value)) fail(`${file}:${comment.loc.start.line}: remove the diagnostic suppression.`);
-    }
     if (/^(?:public|src|tooling)\//.test(file)) checkRelativeImports(file, ast.program);
     if (js) {
       const bindings = importBindings(ast);
@@ -86,6 +82,10 @@ for (const file of files.sort()) {
     fail(`${file}: ${error.message}`);
   }
 }
+
+const sourceCheck = spawnSync(process.execPath, ['src/cli.mjs', 'check', '--source-only'], { cwd: root, stdio: 'inherit' });
+if (sourceCheck.error) throw sourceCheck.error;
+if (sourceCheck.status !== 0) process.exitCode = 1;
 
 function moduleEntries(shell) {
   const nodes = [parseHtml(readFileSync(path.join(root, shell), 'utf8'))];

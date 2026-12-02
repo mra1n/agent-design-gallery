@@ -30,6 +30,7 @@ export const errorCatalog = {
   ROOT_NOT_REGISTERED: [2, 'roots', 'Read registered roots.'],
   LEGACY_SOURCE: [2, 'check', 'Recheck after converting the SVG source to TSX.'],
   SOURCE_BUILD_FAILED: [2, 'check', 'Read source diagnostics after repairing the source.'],
+  SOURCE_HYGIENE_UNAVAILABLE: [2, 'check', 'Restore the configured source scanner and rerun the check.'],
   GIT_UNAVAILABLE: [2, 'git-version', 'Verify Git after installing it.'],
   GIT_BASE_INVALID: [2, 'git', 'Inspect the project repository and base revision.'],
   DIFF_BASE_DEPENDENCIES_UNAVAILABLE: [2, 'diff', 'Restore the reported historical import or its installed dependency before retrying.'],
@@ -109,7 +110,7 @@ export function nextActions(code, context = {}) {
   switch (recovery) {
     case 'motion-coverage': argv = ['adg','motion','--coverage','--json']; break;
     case 'motion-check': argv = ['adg','check','--transitions','--read-only','--json']; break;
-    case 'check': argv = ['adg', 'check', '--read-only', '--json', ...(context.positionals?.length && context.command === 'check' ? ['--', ...context.positionals] : [])]; break;
+    case 'check': argv = ['adg', 'check', context.values?.['source-only'] ? '--source-only' : '--read-only', '--json', ...(context.positionals?.length && context.command === 'check' ? ['--', ...context.positionals] : [])]; break;
     case 'install': argv = ['npm', 'install', '-g', '@whzxc/agent-design-gallery']; break;
     case 'migrate': argv = context.project ? ['adg', 'migrate', context.project, '--json'] : helpArgv('migrate'); break;
     case 'migration': argv = context.command === 'service migrate' ? ['adg', 'service', 'status', ...state, '--json'] : helpArgv('migrate'); break;

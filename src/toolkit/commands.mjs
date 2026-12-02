@@ -154,7 +154,7 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
 export async function check(config, args = [], options = {}, log = console.log, error = console.error, { launchBrowser = launch, session } = {}) {
   if (options.impacted && !session) return withImpacted(config, args, options, 'check', selected =>
     check(config, args, options, log, error, { launchBrowser, session: selected }));
-  const started = performance.now(), write = !options['read-only'];
+  const started = performance.now(), write = !options['read-only'] && !options['source-only'];
   const data = { project: config.root, readOnly: !write, complete: false, impact: session?.selection ?? null, sources: [], summary: { sources: 0, frames: 0, evaluations: 0, problems: 0 }, findings: [], proposed: [] };
   const warnings = [], humanProblems = new Set(), findingKeys = new Set(), graph = {};
   let browser, primary, readOnlyIndex;
@@ -162,7 +162,9 @@ export async function check(config, args = [], options = {}, log = console.log, 
     const finding = { ...problem, source, frame, theme };
     const key = JSON.stringify(finding);
     if (!findingKeys.has(key)) { findingKeys.add(key); data.findings.push(finding); }
-    humanProblems.add(`${relative(config, file)}: ${frame === null ? '' : `${frame}: ${theme}: `}${problem.message}`);
+    const location = problem.code === 'SOURCE_HYGIENE_PARSE_FAILED' || problem.code === 'SOURCE_SUPPRESSION'
+      ? `${source}:${problem.line}:${problem.column}` : relative(config, file);
+    humanProblems.add(`${location}: ${frame === null ? '' : `${frame}: ${theme}: `}${problem.message}`);
     data.summary.problems = data.findings.length;
   };
   const failed = cause => {
@@ -177,6 +179,22 @@ export async function check(config, args = [], options = {}, log = console.log, 
     } else add(problem,path.join(config.root,source),frame??null,theme??null);
   };
   try {
+    const sourcePolicy = config.check?.sourceHygiene;
+    if (options['source-only'] && !sourcePolicy) throw new CliError('CONFIG_INVALID', 'Set check.sourceHygiene in the ADG config to select source files.');
+    if (sourcePolicy && !args.length && !options['motion-only']) {
+      const { scanSourceHygiene } = await import('./source-hygiene.mjs');
+      const scan = await scanSourceHygiene(config.root, sourcePolicy);
+      data.sourceHygiene = { files: scan.files, findings: scan.findings.length };
+      for (const finding of scan.findings) emit(finding);
+      const message = `Source hygiene checked ${scan.files} files (${scan.findings.length} findings).`;
+      log(message);
+      if (options['source-only']) {
+        for (const problem of humanProblems) error(problem);
+        data.complete = true;
+        if (scan.findings.length) throw new CliError('CHECK_FAILED', message, { data, warnings, humanReported: true });
+        return { data, warnings };
+      }
+    }
     const motion = session?.views[1].motion ?? readMotion(config);
     if (!args.length && !session) {
       const inventory = scanMotion(config, loadMotionPatterns(config), motion);

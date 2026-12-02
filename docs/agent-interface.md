@@ -1124,12 +1124,13 @@ type CheckData = {
   timings?: ImpactCommandTimings | { prepareMs: number; indexMs: number; materializeMs: number; proofMs: number; workMs: number; generationMs: number; totalMs: number };
   readOnly: boolean;
   complete: boolean;
+  sourceHygiene?: { files: number; findings: number };
   sources: ProjectPath[];
   summary: { sources: number; frames: number; evaluations: number; problems: number };
   findings: Finding[];
   proposed: { source: ProjectPath; frame: string; scope: string }[];
 };
-type Finding = Location & { code: string; message: string };
+type Finding = Location & { code: string; message: string; directive?: string };
 ```
 
 `sources` lists selected sources. `summary.frames` counts frames from successful builds;
@@ -1139,9 +1140,14 @@ the structured findings count, which can differ from the deduplicated human line
 Sidecar findings identify the `.md` source. Unknown locations use null, rather than
 coordinates parsed from message text. Findings observed before an execution failure are
 retained with `complete:false`. `--read-only` skips generated declarations and build files.
+`sourceHygiene` counts scanned files and findings for the configured source policy.
+`--source-only` is read-only and leaves design source and frame counts at zero. Completed
+source-policy findings use `CHECK_FAILED`. An unavailable scanner uses `SOURCE_HYGIENE_UNAVAILABLE`.
 
 | Finding code | Meaning |
 | --- | --- |
+| `SOURCE_SUPPRESSION` | The named `directive` is forbidden in this source comment |
+| `SOURCE_HYGIENE_PARSE_FAILED` | The source scanner reported an error parsing this file |
 | `IMPORT_DIRECTION` | Source imports a higher production layer, crosses module feature folders, or targets a feature-internal file from a surface when `check.strictLayers` is enabled |
 | `OWNER_PART_UNBOUND` | Exported production part below the top layer has no implementation binding and no proposed frame; add a binding or mark a review frame with `proposed` |
 | `OWNER_SURFACE_UNBOUND` | Top-layer surface has no whole-source implementation binding; add a binding without `part` |

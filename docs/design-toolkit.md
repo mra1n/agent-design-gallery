@@ -554,6 +554,33 @@ Each problem is one line, `<path>: <frame>: <problem>`. Completed rule findings 
 
 An import-direction problem is one line, `<path>: import <source> violates import direction (<lower> -> <higher>); ...`. Same-layer findings name the direction, for example `(modules -> modules)`. It names the resolved source rather than a manual dependency annotation. Named-source checks lint those sources' outgoing imports, including targets outside the selected subset. Other imported helpers and erased type-only imports are outside the graph; review their ownership in the [read-only audit](asset-rules.md#2-run-a-read-only-audit).
 
+### Source hygiene
+
+Opt in with `check.sourceHygiene` in the project ADG config. Whole-project `adg check` scans this scope, including when `--impacted` selects the design frames. Checks with source operands and `--motion-only` keep their design or motion scope. `adg check --source-only [--json]` requires a source policy and runs it without generating files or opening Chromium. A project can use this command without a design library.
+
+```js
+export default {
+  check: {
+    sourceHygiene: {
+      languages: ['javascript', 'typescript', 'go'],
+      files: 'git',
+      include: ['src/**', 'tooling/**'],
+      exclude: ['src/generated/**'],
+      allow: [{ file: 'src/vendor.ts', directive: '@ts-nocheck', reason: 'Unmodified upstream source' }],
+    },
+  },
+};
+```
+
+- `languages` selects one or more of `javascript` (.js, .jsx, .mjs, .cjs), `typescript` (.ts, .tsx, .mts, .cts), `go`, `astro`, `vue`, `css` and `scss`.
+- `files: 'git'` is the default and selects tracked and nonignored untracked files. `'tracked'` selects only Git index paths. Both read working-tree bytes. `'filesystem'` discovers files using the include globs without consulting Git. Missing paths and symlink entries are skipped.
+- `include` and `exclude` accept project-relative globs using forward slashes. Omit `include` to cover all selected paths. Filesystem globbing skips dot paths unless explicitly matched. Use Node 22.5 or newer for Git path globs and exclusions. Go scans require `go` on PATH. Astro scans require Node 22.12 or newer and the package's optional Astro parser.
+- `allow` entries exempt an exact project-relative file and canonical directive. Each entry requires a nonempty reason. Use a file exclusion for out-of-scope generated files.
+
+The checker reads comment tokens and identifies leading directives, including on decorated lines of block comments. It reports ESLint and Oxlint `disable`, `disable-line`, `disable-next-line` and `disable-file`, case-insensitive TypeScript `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, and `nolint`. TypeScript's prefix forms of ignore and expect-error are included. Go comments use the `nolint` rule. Astro and Vue markup comments use the lint directives. Astro also checks JavaScript and TypeScript comments supplied by the Astro parser. Vue checks supported inline script and CSS/SCSS style blocks and the template's HTML comments. Directive locations use physical lines with one-based columns (UTF-16 in Node parsers and bytes in Go).
+
+Suppressions and parser diagnostics fail the check with exit 1. Scanner setup and file access errors exit 2. Source findings include the path, line and column.
+
 ### Motion findings
 
 Validate the selected sources' incident edges, including the remote endpoint of a cross-source edge. A full check also detects orphan sidecars and duplicate project IDs. Resolve target visibility, identities, token types and focusability in both themes. Read-only check writes no generated files.
@@ -741,6 +768,7 @@ adg motion --coverage [--json]
 adg [open] [directory] [--port=<n>] [--no-open] [--state-dir=<path>]
 adg init
 adg check [source...] [--read-only]
+adg check --source-only [--json]
 adg render [source...] [--frame=<name>] [--theme=both|light|dark] [--scale=2] [--out-dir=<path>] [--json]
 adg compare <source> --frame=<name> [--fixture=<name>] [--region=<name> | --selector=<css> | --page] [--origin=<x> <y>] [--click=<name>...] [--viewport=<w>x<h>] [--no-screenshots]
 adg compare [source...] --all [--no-screenshots]

@@ -204,7 +204,17 @@ async function prepareBoardComments(page, state) {
 
 export default {
   requires: '>=0.17.17',
-  check: { strictLayers: true, strictMotion: true, lifecycle: true },
+  check: {
+    strictLayers: true,
+    strictMotion: true,
+    lifecycle: true,
+    sourceHygiene: {
+      languages: ['javascript', 'typescript'],
+      files: 'filesystem',
+      include: ['adg.config.mjs', '{src,public,tooling,design,fixtures}/**/*.{js,cjs,mjs,ts,tsx}'],
+      exclude: ['**/node_modules/**'],
+    },
+  },
   compare: {
     port: Number(process.env.ADG_COMPARE_PORT ?? 5188),
     viewport: '1440x900',
