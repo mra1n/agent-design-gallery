@@ -10,6 +10,7 @@ import { viewport } from './config.mjs';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { commandFailure, cleanup, emptySelection } from './results.mjs';
 import { withImpacted } from './impact-selection.mjs';
+import { compareFixtureUrl } from './compare-fixture.mjs';
 
 function compareReport(asset, frame, fixture, design, implementation) {
   const { pairs, missing, extra } = matchTexts(design.texts, implementation.texts);
@@ -84,13 +85,7 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
     const fixtureName = options.fixture ?? definition.fixture;
     if (!fixtureName) throw new CliError('CONFIG_INVALID', 'Frame needs a fixture; supply --fixture or Frame fixture');
     const fixture = await adapterCall(adapter, 'fixture', fixtureName);
-    if (!fixture || typeof fixture.url !== 'string' || !['light', 'dark'].includes(fixture.theme) || typeof fixture.locale !== 'string' || !fixture.locale || !Number.isFinite(Date.parse(fixture.clock))) throw new CliError('CONFIG_INVALID', 'compare.fixture must return url, theme (light/dark), locale and a valid clock; fix adg.config.mjs');
-    if (fixture.timezone !== undefined) {
-      try {
-        if (typeof fixture.timezone !== 'string' || !fixture.timezone || /^[+-]/.test(fixture.timezone)) throw new Error();
-        new Intl.DateTimeFormat('en-US', { timeZone: fixture.timezone });
-      } catch { throw new CliError('CONFIG_INVALID', 'compare.fixture timezone must be a valid IANA time zone such as Asia/Shanghai; fix adg.config.mjs'); }
-    }
+    const url = compareFixtureUrl(adapter, fixture);
     // Why: Fresh browser context per capture prevents Chromium image resampling state from leaking across frames and altering PNG bytes.
     sheet = await browser.newPage({colorScheme:fixture.theme,locale:fixture.locale,timezoneId:fixture.timezone,reducedMotion:'reduce'});
     const frameBox = await loadFrame(sheet,definition,fixture.theme);
@@ -99,10 +94,6 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
     const origin = (settings.origin ?? '0 0').trim().split(/\s+/).map(Number);
     if (settings.page && (origin.length !== 2 || !origin.every(Number.isFinite) || origin.some(n=>n<0) || origin[0]+frameBox.width>size.width || origin[1]+frameBox.height>size.height)) throw new CliError('CONFIG_INVALID', 'Frame does not fit capture viewport; fix origin or viewport');
     if (!settings.page && !settings.region && !settings.selector) throw new CliError('CONFIG_INVALID', 'Frame needs capture; supply --page, --region or --selector');
-    const absolute = /^https?:\/\//.test(fixture.url);
-    if (!adapter.start && !absolute) throw new CliError('CONFIG_INVALID', 'Relative fixture URL needs compare.start; add it or return an absolute URL');
-    const url = new URL(fixture.url, `http://127.0.0.1:${adapter.port}`).href;
-    if (!/^https?:/.test(url)) throw new CliError('CONFIG_INVALID', 'Fixture URL must use HTTP or HTTPS; fix compare.fixture');
     await ensureServer();
     await sheet.emulateMedia({ colorScheme: fixture.theme, reducedMotion: 'reduce' });
     await sheet.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), fixture.theme);

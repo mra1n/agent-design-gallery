@@ -17,6 +17,7 @@ import { CliError, classifyError } from '../cli-output.mjs';
 import { commandFailure, cleanup, emptySelection } from './results.mjs';
 import { loadImplementationMap, validateImplementationMap } from './implementation-map.mjs';
 import { captureExemptionKey, inspectCaptureExemptions } from './capture-exemptions.mjs';
+import { compareFixtureUrl } from './compare-fixture.mjs';
 import { withImpacted } from './impact-selection.mjs';
 import { mappingFacts, frameOwners } from './source-facts.mjs';
 import { resolveThemes, systemTheme } from './theme.mjs';
@@ -156,6 +157,9 @@ export async function check(config, args = [], options = {}, log = console.log, 
     check(config, args, options, log, error, { launchBrowser, session: selected }));
   const started = performance.now(), write = !options['read-only'] && !options['source-only'];
   const data = { project: config.root, readOnly: !write, complete: false, impact: session?.selection ?? null, sources: [], summary: { sources: 0, frames: 0, evaluations: 0, problems: 0 }, findings: [], proposed: [] };
+  const compareCoverage = typeof config.compare?.fixture === 'function' ? { surfaceFrames: 0, covered: 0, exempt: 0, missing: 0, invalid: 0 } : null;
+  if (compareCoverage) data.compareCoverage = compareCoverage;
+  const invalidFixtures = new Set();
   const warnings = [], humanProblems = new Set(), findingKeys = new Set(), graph = {};
   let browser, primary, readOnlyIndex;
   const add = (problem, file, frame = null, theme = null, source = relative(config, file)) => {
@@ -310,8 +314,17 @@ export async function check(config, args = [], options = {}, log = console.log, 
           continue;
         }
         data.summary.frames += built.frames.length;
-        allBuilt.set(relative(config, file), built);
-        for (const frame of built.frames) if (frame.proposed) data.proposed.push(proposedFrame(relative(config, file), frame));
+        const source = relative(config, file);
+        allBuilt.set(source, built);
+        for (const frame of built.frames) {
+          if (frame.proposed) data.proposed.push(proposedFrame(source, frame));
+          if (!compareCoverage || frame.fixture === undefined) continue;
+          try { compareFixtureUrl(config.compare, await config.compare.fixture(frame.fixture)); }
+          catch (cause) {
+            invalidFixtures.add(frame);
+            add({ code: 'COMPARE_FIXTURE_INVALID', message: `Fix compare fixture ${JSON.stringify(frame.fixture)}: ${cause?.message ?? String(cause)}`, line: null, column: null }, file, frame.name);
+          }
+        }
         if (mapping.present && !architecture) builtSources.set(relative(config, file), mappingFacts(built));
         graph[path.relative(config.design, file).split(path.sep).join('/')] = { uses: built.imports };
         for (const frame of built.frames) for (const theme of session?.themes ?? ['light', 'dark']) {
@@ -446,9 +459,29 @@ export async function check(config, args = [], options = {}, log = console.log, 
       for (const finding of exemptions.findings) emit({ ...finding, warning: finding.code === 'OWNER_CAPTURE_EXEMPTION_STALE' });
       log(`Capture exemptions: ${exemptions.active.length} active, ${stale.length} stale.`);
     }
+    const production = directories.filter(name => name !== 'studies');
+    const top = production.at(-1);
+    if (compareCoverage) {
+      const policy = config.check?.compareFixtures;
+      for (const [source, built] of allBuilt) {
+        const layer = path.relative(config.design, path.join(config.root, source)).split(path.sep)[0];
+        if (layer !== top) continue;
+        const baseFrames = session?.views[0].built.get(source)?.frames;
+        for (const frame of built.frames) {
+          if (frame.proposed || (options.frame !== undefined && options.frame !== frame.name)) continue;
+          const exempt = exemptFrames.has(captureExemptionKey({ source, frame: frame.name }));
+          const missing = !exempt && (!frame.fixture || !frame.capture);
+          compareCoverage.surfaceFrames++;
+          compareCoverage[invalidFixtures.has(frame) ? 'invalid' : exempt ? 'exempt' : missing ? 'missing' : 'covered']++;
+          if (!missing || config.check?.lifecycle === true || policy === false) continue;
+          const required = policy === 'error' || (policy !== 'warn' && session && !baseFrames?.some(previous => previous.name === frame.name));
+          const metadata = !frame.fixture && !frame.capture ? 'fixture and capture' : !frame.fixture ? 'fixture' : 'capture';
+          emit({ code: 'COMPARE_FIXTURE_MISSING', source, frame: frame.name, warning: !required, line: null, column: null,
+            message: `Add ${metadata}, declare a capture exemption, or mark the frame as proposed.` });
+        }
+      }
+    }
     if (config.check?.lifecycle === true && mapping.present && validatedMap) {
-      const production = sourceDirectories(config).filter(name => name !== 'studies');
-      const top = production.at(-1);
       const active = validatedMap.bindings.filter(binding => binding.active);
       const hasBinding = (source, part = null) => active.some(binding => binding.design.source === source && (part === null ? binding.design.part === undefined : binding.design.part === part));
       for (const [source, built] of allBuilt) {

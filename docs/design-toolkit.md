@@ -554,6 +554,12 @@ Each problem is one line, `<path>: <frame>: <problem>`. Completed rule findings 
 
 An import-direction problem is one line, `<path>: import <source> violates import direction (<lower> -> <higher>); ...`. Same-layer findings name the direction, for example `(modules -> modules)`. It names the resolved source rather than a manual dependency annotation. Named-source checks lint those sources' outgoing imports, including targets outside the selected subset. Other imported helpers and erased type-only imports are outside the graph; review their ownership in the [read-only audit](asset-rules.md#2-run-a-read-only-audit).
 
+### Compare fixture coverage
+
+With `compare.fixture` configured, `check` resolves every fixture name declared by the built frames and validates the [compare metadata](#compare) without starting the compare server or opening an implementation page. A rejected fixture lookup or invalid descriptor fails with `COMPARE_FIXTURE_INVALID`.
+
+Current production surface frames need both `fixture` and `capture`, or an active [capture exemption](#capture-exemptions). With lifecycle checks off, `COMPARE_FIXTURE_MISSING` warns by default and fails under `--impacted` for a frame absent from the base revision of that source. Set `check.compareFixtures` to `'warn'` to always warn, `'error'` to always fail, or `false` to suppress missing-fixture findings. Lifecycle checks retain `OWNER_SURFACE_FRAME_UNCAPTURED`. Fixture validation and JSON `data.compareCoverage` remain active under every policy.
+
 ### Source hygiene
 
 Opt in with `check.sourceHygiene` in the project ADG config. Whole-project `adg check` scans this scope, including when `--impacted` selects the design frames. Checks with source operands and `--motion-only` keep their design or motion scope. `adg check --source-only [--json]` requires a source policy and runs it without generating files or opening Chromium. A project can use this command without a design library.

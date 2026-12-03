@@ -1125,6 +1125,7 @@ type CheckData = {
   readOnly: boolean;
   complete: boolean;
   sourceHygiene?: { files: number; findings: number };
+  compareCoverage?: { surfaceFrames: number; covered: number; exempt: number; missing: number; invalid: number };
   sources: ProjectPath[];
   summary: { sources: number; frames: number; evaluations: number; problems: number };
   findings: Finding[];
@@ -1144,6 +1145,13 @@ retained with `complete:false`. `--read-only` skips generated declarations and b
 `--source-only` is read-only and leaves design source and frame counts at zero. Completed
 source-policy findings use `CHECK_FAILED`. An unavailable scanner uses `SOURCE_HYGIENE_UNAVAILABLE`.
 
+`data.compareCoverage` is present when `compare.fixture` is configured. It counts built,
+non-proposed frames in the top production layer, respecting a `--frame` filter. Each frame
+counts once as `invalid` for a rejected or invalid fixture, `exempt` for an active exemption,
+`missing` for an incomplete fixture/capture pair, or `covered` for a valid pair.
+[Policy settings](design-toolkit.md#compare-fixture-coverage) control missing-fixture severity.
+Warnings appear in the top-level `warnings` array and errors in `data.findings`.
+
 | Finding code | Meaning |
 | --- | --- |
 | `SOURCE_SUPPRESSION` | The named `directive` is forbidden in this source comment |
@@ -1152,6 +1160,8 @@ source-policy findings use `CHECK_FAILED`. An unavailable scanner uses `SOURCE_H
 | `OWNER_PART_UNBOUND` | Exported production part below the top layer has no implementation binding and no proposed frame; add a binding or mark a review frame with `proposed` |
 | `OWNER_SURFACE_UNBOUND` | Top-layer surface has no whole-source implementation binding; add a binding without `part` |
 | `OWNER_SURFACE_FRAME_UNCAPTURED` | Current surface frame lacks a capture pair or a valid capture exemption |
+| `COMPARE_FIXTURE_INVALID` | A declared fixture cannot be resolved or returns invalid compare metadata |
+| `COMPARE_FIXTURE_MISSING` | A current surface frame lacks a fixture or capture and has no active exemption; severity follows `check.compareFixtures` |
 | `OWNER_CAPTURE_EXEMPTION_INVALID` | An exemption targets a proposed or non-surface frame, or has no valid whole-source binding covering the frame |
 | `OWNER_CAPTURE_EXEMPTION_STALE` | Warning that an exempt frame is gone or now declares fixture or capture metadata; remove the exemption |
 | `SINGLE_CONSUMER_COMPONENT` | Lowest-layer export has fewer than two distinct higher-layer consumers; move it to its feature or add another feature consumer |

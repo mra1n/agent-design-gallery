@@ -123,6 +123,7 @@ export async function loadConfig(cwd = process.cwd(), { checkVersion = true, dis
   if (config.check !== undefined && (!config.check || typeof config.check!=='object' || Array.isArray(config.check))) throw new CliError('CONFIG_INVALID', 'Set check to an object in adg.config.mjs');
   if (config.check?.importDirection !== undefined && typeof config.check.importDirection!=='boolean') throw new CliError('CONFIG_INVALID', 'Set check.importDirection to true or false in adg.config.mjs');
   for (const key of ['strictLayers', 'strictMotion', 'lifecycle', 'singleConsumer']) if (config.check?.[key] !== undefined && typeof config.check[key] !== 'boolean') throw new CliError('CONFIG_INVALID', `Set check.${key} to true or false in adg.config.mjs`);
+  if (config.check?.compareFixtures !== undefined && ![false, 'warn', 'error'].includes(config.check.compareFixtures)) throw new CliError('CONFIG_INVALID', 'Set check.compareFixtures to false, "warn" or "error" in adg.config.mjs');
   const compare = { port: 5188, viewport: '1280x800', ...config.compare };
   viewport(compare.viewport);
   if (!Number.isInteger(compare.port) || compare.port < 1 || compare.port > 65535) throw new CliError('CONFIG_INVALID', 'Set compare.port to an integer from 1 to 65535 in adg.config.mjs');
