@@ -28,7 +28,10 @@ export function ReviewHeader() {
       <div class="flex items-center gap-[9px] text-meta"><code class="font-mono">{base}</code>
         <span aria-hidden="true" class="text-accent">→</span><code class="font-mono">{head}</code>
       </div>
-      <span class="border-l border-border pl-[14px]">Dark theme</span>
+      <div role="group" aria-label="Preview theme" class="flex items-center gap-[4px] border-l border-border pl-[14px]">
+        <Control compact>Light</Control>
+        <Control compact selected>Dark</Control>
+      </div>
     </div>
   </header>;
 }

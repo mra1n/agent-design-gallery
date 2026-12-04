@@ -2,6 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { CliError } from '../cli-output.mjs';
 import { portablePath, selectorMatches, resolveLocator, symbolRegions, regionAt, sourceLineCount } from './owner-locators.mjs';
+import { resolveThemes } from './theme.mjs';
 
 export async function normalizeFileQuery(config, values) {
   const root = await realpath(config.root), input = values.file;
@@ -29,8 +30,8 @@ export async function normalizeFileQuery(config, values) {
   if ((line !== null || symbol !== null) && pathKind !== 'file') throw new CliError('USAGE_INVALID', '--line and --symbol require a single file.');
   const text = line !== null || symbol !== null ? await readFile(absolute, 'utf8') : null;
   if (line !== null && (!Number.isSafeInteger(line) || line < 1 || line > sourceLineCount(text))) throw new CliError('USAGE_INVALID', '--line must name an existing 1-based line in the implementation file.');
-  if (values.theme !== undefined && !['both', 'light', 'dark'].includes(values.theme)) throw new CliError('USAGE_INVALID', 'Use --theme=both, light or dark.');
-  return { query: { kind: 'file', input, normalized, pathKind, line, symbol, contains: false, locale: null, themes: !values.theme || values.theme === 'both' ? ['light', 'dark'] : [values.theme], rgba: null }, text };
+  const themes = resolveThemes(values.theme);
+  return { query: { kind: 'file', input, normalized, pathKind, line, symbol, contains: false, locale: null, themes, rgba: null }, text };
 }
 
 export function implementationScope(map, query, text, files, { includeStale = false } = {}) {

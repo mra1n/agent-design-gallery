@@ -357,7 +357,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
       const groups = [];
       for (const job of jobs) {
         const last = groups.at(-1);
-        if (jobs.length > concurrency * 2 && job.reusable && last?.length === 1 && last[0].frame === job.frame)
+        if (job.reusable && last?.length === 1 && last[0].frame === job.frame)
           last.push(job);
         else groups.push([job]);
       }
@@ -539,7 +539,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
 }
 
 export async function render(config, args = [], options = {}, log = console.log, { launchBrowser = launch, session, readSystemTheme = systemTheme } = {}) {
-  const themes = resolveThemes(options.theme, readSystemTheme);
+  const themes = resolveThemes(options.theme ?? 'system', readSystemTheme);
   options = { ...options, theme: themes.length === 2 ? 'both' : themes[0] };
   if (options.impacted && !session) return withImpacted(config, args, options, 'render', selected =>
     render(config, args, options, log, { launchBrowser, session: selected }));

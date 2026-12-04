@@ -120,14 +120,16 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    - For current surface frames under `check.lifecycle: true`, declare `fixture` and `capture` when the project uses `compare`, or add a reasoned `captureExemptions` entry in `design/implementation.json` when faithful capture is unavailable.
 
 5. **Verify end to end (two-tier loop):**
-   - **Fast iteration tier (while refining layout/styles):** use selective checks and targeted visual QA first:
+   - **Fast iteration tier (while refining layout/styles):** use selective checks and targeted single-theme visual QA first:
      ```sh
      adg check --impacted --base="$base" --read-only --json
+     adg render <source> --frame=<name> --json      # defaults to --theme=system
      adg compare --impacted --base="$base" --json   # when compare is configured
      ```
-   - **Final closeout tier (once visual QA passes):** run full `adg check --read-only --json`, full `adg compare --all --json` (when configured), and generate any `adg review` handoff ONCE. Omit `adg review` HTML during direct live-preview micro-iterations when no approval handoff is requested.
+   - **Final closeout tier (once visual QA passes):** run full `adg check --read-only --json`, full `adg compare --all --json` (when configured, single run in the fixture theme), and generate any `adg review` handoff ONCE (HTML and embed reviews include a live Light/Dark toggle). Omit `adg review` HTML during direct live-preview micro-iterations when no approval handoff is requested.
    - Run the repository's own typecheck, unit/integration tests, and any implementation style/consumer/token checks.
-   - Treat `adg compare` findings as a review list (fix missing/extra text, wrong order, or systematic offsets; isolated 2–3 px differences do not require pixel-chasing). Without `compare`, verify the running app directly (browser / accessibility tree / visual check) in the affected themes.
+   - **Single-theme visual QA by default:** `adg check` already enforces token compliance in both light and dark at zero LLM-token cost. Visually inspect only the `system` theme during routine layout/copy/behavior edits. Pass `--theme=both` (and inspect both themes in the app) only when touching color/shadow/border tokens (`design/tokens.css`, `kit.css`), theme-conditional styles (`dark:` / `[data-theme="dark"]`), `data-brand` artwork, custom alpha/gradient/chart paint, a new direction/initial `kit` setup, or when explicitly requested.
+   - Treat `adg compare` findings as a review list (fix missing/extra text, wrong order, or systematic offsets; isolated 2–3 px differences do not require pixel-chasing). Without `compare`, verify the running app directly (browser / accessibility tree / visual check) in the default theme (both themes only when triggered above).
 
 ## Route 3: Everyday UI change (Code-first)
 
@@ -141,7 +143,7 @@ For routine changes that do not alter the visual direction:
    ```
 
 3. Update the owning `design/*.tsx` sources and `design/implementation.json` in the same task. Delete retired counterparts and unreferenced assets immediately; never leave stale `OWNER_IMPLEMENTATION_MISSING` bindings.
-4. Follow the two-tier verification loop: during edits run `adg check --impacted --base="$base" --read-only --json` and targeted `adg compare --impacted --base="$base" --json` (if configured) plus repository checks/tests. Once visual QA is clean, run full `adg check --read-only --json` / `adg compare --all --json` and generate `adg review --base="$base" --json` once (omitting `adg review` during direct live-preview micro-iterations when no approval handoff is requested). Keep shared `kit` views split by section (`< ~300` lines per file).
+4. Follow the two-tier verification loop: during edits run `adg check --impacted --base="$base" --read-only --json`, single-theme `adg render` (default `--theme=system`), and targeted `adg compare --impacted --base="$base" --json` (if configured) plus repository checks/tests. Once visual QA is clean, run full `adg check --read-only --json` / `adg compare --all --json` and generate `adg review --base="$base" --json` once (omitting `adg review` during direct live-preview micro-iterations when no approval handoff is requested). Only do dual-theme visual checks (`--theme=both`) when touching tokens, theme-conditional styles, `data-brand` artwork, custom alpha/gradient paint, or when asked. Keep shared `kit` views split by section (`< ~300` lines per file).
 
 ## Route 4: Iterate on ADG board comments
 

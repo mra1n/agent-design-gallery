@@ -16,12 +16,13 @@ import { indexDigest } from './index-store.mjs';
 import { groupImpactFrames, impactFrameCount } from './impact-output.mjs';
 import { canonicalBytes, capturePolicy, entryProjection, equalEntryProof, sharedEntryProof, architectureProjection, equalProof } from './impact-proof.mjs';
 import { trackedHash, inputBytes as bytes, verifyInputGeneration } from './input-generation.mjs';
+import { resolveThemes } from './theme.mjs';
 
 const slash = name => name.split(path.sep).join('/');
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const outside = name => name === '..' || name.startsWith('../') || path.isAbsolute(name);
 const array = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
-const themesFor = values => values.theme && values.theme !== 'both' ? [values.theme] : ['light', 'dark'];
+const themesFor = values => resolveThemes(values.theme);
 
 async function sourceInput(config, input, inventory) {
   try { return relative(config, selectSources(config, [input], { write: false })[0]); }

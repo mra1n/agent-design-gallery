@@ -15,10 +15,11 @@ import { canonicalBytes, capturePolicy } from './impact-proof.mjs';
 import { frameDocument } from './frame-document.mjs';
 import { configInputFiles, inputBytes, trackedHash, verifyInputGeneration } from './input-generation.mjs';
 import { commandFailure, cleanup } from './results.mjs';
+import { resolveThemes } from './theme.mjs';
 
 function inspectSelection(values) {
   const subtree=['part','element','text'].find(k=>values[k]!==undefined);
-  return {source:null,frame:values.frame??null,themes:values.theme&&values.theme!=='both'?[values.theme]:['light','dark'],
+  return {source:null,frame:values.frame??null,themes:resolveThemes(values.theme),
     subtree:subtree?{kind:subtree,input:values[subtree],contains:!!values.contains}:null,
     depth:values.depth===undefined||values.depth==='all'?null:Number(values.depth),
     fields:values.fields?fieldGroups.filter(k=>values.fields.split(',').includes(k)):[...fieldGroups],wrappers:values.wrappers??'semantic',expand:!!values.expand};

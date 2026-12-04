@@ -304,7 +304,7 @@ type Capture = {
 };
 ```
 
-Render always uses this object shape. Base is non-null for an architecture overlay or
+Render always uses this object shape. It defaults to `--theme=system` (pass `--theme=both` for both light and dark). Base is non-null for an architecture overlay or
 impacted Git selection; otherwise base:null. No selected deletions gives deleted:[]. Captures preserve source selection and declared frame order,
 then light before dark when both themes are requested. Parallel capture does not reorder
 the list. Only PNGs whose capture/write completed are advertised. A later execution or
@@ -1054,7 +1054,7 @@ type ImpactSelection = {
 };
 ```
 
-The coverage universe is the complete two-theme source/frame union. Filter exclusions are disjoint,
+The coverage universe for `check` and `diff` is the complete two-theme source/frame union; for `render`, it is the resolved theme selection (default `system`, or both when `--theme=both` is passed). Filter exclusions are disjoint,
 counted in source/frame/theme precedence. `renderedRows` counts completed PNGs for render, successful
 browser evaluations for check, and written selected plus support comparisons for diff. `deletedRows` counts selected
 removed rows. For render these are reported without current PNGs and cover the deletion; for diff they
@@ -1609,9 +1609,9 @@ with `thread: null` after removing a thread. `create` and `move` accept `anchor`
 
 ### Diff export sheet
 
-`render` and `diff` accept `--theme=system`. On macOS it resolves through
+`render`, `diff`, `check --impacted`, `owner`, `inspect` and `impact` accept `--theme=system`. On macOS it resolves through
 `defaults read -g AppleInterfaceStyle` (`Dark` selects dark); otherwise it resolves
-to light. Default diff comparison coverage is both themes. An impacted diff
+to light. `render` defaults to `system`; `diff` defaults to both themes. An impacted diff
 writes `review-sheet.png` beside `index.html` and reports its absolute path and
 resolved theme in `data.review.sheet`. The sheet uses the system theme or the
 selected single theme and includes up to 12 image cards for added and changed

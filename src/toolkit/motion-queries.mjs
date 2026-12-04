@@ -6,6 +6,7 @@ import { readMotion, motionRows, motionSummary, resolveMotionToken, timingRefs, 
 import { motionEvaluator } from './motion-check.mjs';
 import { buildSource } from './build.mjs';
 import { launch } from './browser.mjs';
+import { resolveThemes } from './theme.mjs';
 
 async function labeled(config,records) {
   const label = labelResolver(config);
@@ -33,7 +34,7 @@ export async function tokenEdges(config, values, data) {
     return;
   }
   const tokens = loadTokens(config),
-    themes = values.theme && values.theme !== 'both' ? [values.theme] : ['light', 'dark'];
+    themes = resolveThemes(values.theme);
   const records = motionRows(graph.records.filter((r) => r.valid && usesTiming(r.edge, tokens, [values.token], themes)));
   motionSummary(
     data,
@@ -128,7 +129,7 @@ export async function transitionQuery(config, command, args, values, log) {
             flows: graph.flows,
             bindings,
             hasMap: validated.map.present,
-            themes: values.theme && values.theme !== 'both' ? [values.theme] : ['light', 'dark'],
+            themes: resolveThemes(values.theme),
             getPage: async () => {
               browser ??= await launch();
               return (page ??= await browser.newPage());

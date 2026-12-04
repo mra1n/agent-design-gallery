@@ -9,6 +9,7 @@ import { launch, browserTask } from './browser.mjs';
 import { commandFailure, cleanup } from './results.mjs';
 import { compareNames, compareRanks } from './owner.mjs';
 import { textAuthoring, orderAuthoredIn } from './owner-authoring.mjs';
+import { resolveThemes } from './theme.mjs';
 
 function queryFor(values) {
   const kinds = ['text', 'color', 'token'].filter(kind => values[kind] !== undefined);
@@ -19,9 +20,9 @@ function queryFor(values) {
     catch { throw new CliError('USAGE_INVALID', '--locale requires a BCP 47 language tag.'); }
   }
   if (kind === 'token' && !/^--[\w-]+$/.test(input)) throw new CliError('USAGE_INVALID', 'Use an exact custom-property name such as --accent.');
-  if (values.theme !== undefined && !['both', 'light', 'dark'].includes(values.theme)) throw new CliError('USAGE_INVALID', 'Use --theme=both, light or dark.');
+  const themes = resolveThemes(values.theme);
   return { kind, input, normalized: kind === 'text' ? normalizeOwnerText(input) : input, pathKind: null, line: null, symbol: null, contains: !!values.contains, locale,
-    themes: !values.theme || values.theme === 'both' ? ['light', 'dark'] : [values.theme], rgba: null };
+    themes, rgba: null };
 }
 
 export async function searchOwner(config, values, { log = console.log, openIndex = openProjectIndex, launchBrowser = launch, environment = observationEnvironment } = {}) {

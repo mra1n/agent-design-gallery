@@ -125,7 +125,7 @@ In `react` mode, `adg` compiles sources with automatic React JSX and renders eac
 
 When authoring in `kit` mode:
 - Map every color token from `design/tokens.css` inside `@theme inline` in `kit.css` (`--color-<slug>: var(--<slug>);`); Tailwind v4's `tailwind-kit` build fails `KIT_THEME_UNMAPPED` in `adg check` if any `@import "tailwindcss"` / `@theme` entry misses a color mapping that production bundlers (such as Vite) rely on.
-- Before sharing a kit change, open the affected built frames in light and dark. Include open menus, popovers, and other affected states. Check computed text, surface, and border colors against the intended roles, and confirm that the kit stylesheet reaches the frame with the expected cascade and contrast.
+- Before sharing a kit change, open the affected built frames in the system theme (`adg render` defaults to `--theme=system`). Include open menus, popovers, and other affected states. Check computed text, surface, and border colors against the intended roles, and confirm that the kit stylesheet reaches the frame with the expected cascade and contrast. Check both light and dark visually only on initial kit setup or when touching `design/tokens.css`, `kit.css` color/shadow/border mappings, theme-conditional styles (`dark:` / `[data-theme="dark"]`), `data-brand` artwork, or custom alpha/gradient overlays (`adg check` still enforces token validity in both themes automatically).
 - Thread an explicit optional `timeZone?: string` prop into shared views that format clocks/timestamps, passing `fixture.timezone` from design surfaces so Node SSR matches Chromium's fixture time zone in `adg compare`.
 - Match `<Frame width={W} height={H} capture={{ page: true, viewport: `${W}x${H}` }}>` when shared views use viewport-height (`100dvh`) desktop layouts so sheet and implementation compute identical viewport bounds.
 - Keep kit-styled wrapper primitives (such as anchor buttons, floating docks or tooltips using transitions/shadows) inside `kit.ui` rather than injecting raw product elements through `render={...}` props.
@@ -739,12 +739,14 @@ Consumers using the feature can set `requires: '>=0.9.0'` in their ADG config.
 1. Record the task's starting commit (`base=$(git rev-parse HEAD)`).
 2. Implement everyday layout and behavior changes with shared components and runtime tokens, then sync the owning design source and its binding in the same task. Keep shared `kit` view modules split by section (`< ~300` lines per file).
 3. Use a two-tier verification loop during iteration:
-   - **Fast iteration tier (during edits):** run targeted checks and captures only (`adg check --impacted --base="$base" --read-only --json`, single-source `adg render` or `adg compare [source] --all` / `adg compare --impacted --base="$base"`). Fix visual QA findings on the affected frames before generating any review bundle.
+   - **Fast iteration tier (during edits):** run targeted checks and captures only (`adg check --impacted --base="$base" --read-only --json`, single-source `adg render` in the default `system` theme, or `adg compare [source] --all` / `adg compare --impacted --base="$base"`). Fix visual QA findings on the affected frames before generating any review bundle.
    - **Final closeout tier (once visual QA passes):** run whole-project `adg check --read-only --json` and `adg compare --all` (when configured), then generate the [standalone review](#review-handoff) ONCE against the starting commit. Omit `adg review` during direct live-preview micro-iterations when the user inspects the running app directly and no approval handoff is requested.
+
+`adg check` enforces token compliance and layout rules in both light and dark themes automatically, so visual self-checks (`adg render`, browser screenshots) and `adg compare` run in a single theme (`system` / fixture default) for routine layout, copy, and behavior edits. Visually check both themes (`--theme=both`) only when a change touches color/shadow/border tokens (`design/tokens.css`, `kit.css`), introduces or alters theme-conditional styles (`dark:` / `[data-theme="dark"]`), `data-brand` artwork, custom translucent/gradient/chart paint, establishes a new visual direction or initial `kit` setup, or when the user asks for dual-theme verification.
 
 Use `adg compare` when requested, required by project acceptance, or needed to investigate a specific mismatch reproducible by a fixture. Read the text and position findings first. Inspect a relevant preview, screenshot or overlay when the user requests visual acceptance or an appearance question requires it. Capture the relevant frame and theme when an image is needed.
 
-A frame uses its fixture's language and text, including dates under the fixture clock and time zone. For a new visual direction or redesign, use the standalone review to get approval of proposed frames before implementation. Include the states and themes needed for that decision. Bind approved frames when they are implemented and retire proposals that close without implementation.
+A frame uses its fixture's language and text, including dates under the fixture clock and time zone. For a new visual direction or redesign, use the standalone review to get approval of proposed frames before implementation. Include the states needed for that decision; standalone HTML and embed reviews include a live Light/Dark toggle so reviewers can switch themes without regenerating artifacts. Bind approved frames when they are implemented and retire proposals that close without implementation.
 
 A new project starts with two or three direction specimens that differ in palette, density and chrome. The user picks one before the tokens, components and pilot surface are developed.
 
@@ -775,14 +777,14 @@ adg [open] [directory] [--port=<n>] [--no-open] [--state-dir=<path>]
 adg init
 adg check [source...] [--read-only]
 adg check --source-only [--json]
-adg render [source...] [--frame=<name>] [--theme=both|light|dark] [--scale=2] [--out-dir=<path>] [--json]
+adg render [source...] [--frame=<name>] [--theme=system|light|dark|both] [--scale=2] [--out-dir=<path>] [--json]
 adg compare <source> --frame=<name> [--fixture=<name>] [--region=<name> | --selector=<css> | --page] [--origin=<x> <y>] [--click=<name>...] [--viewport=<w>x<h>] [--no-screenshots]
 adg compare [source...] --all [--no-screenshots]
 adg compare [source...] --impacted --base=<rev> [--frame=<name>] [--no-screenshots] [--state-dir=<path>] [--explain]
-adg diff [source...] --base=<rev> [--frame=<name>] [--theme=both|light|dark] [--scale=2] [--out-dir=<path>] [--json]
+adg diff [source...] --base=<rev> [--frame=<name>] [--theme=both|light|dark|system] [--scale=2] [--out-dir=<path>] [--json]
 adg owner --part=<source>[#<Export>] [--json]
 adg impact (--source=<path> [--part=<export>] | --token=<name> | --file=<implementation-path> | --base=<rev> [--head=<rev>]) --json
-adg render --impacted --base=<rev> [source...] [--frame=<name>] [--theme=both|light|dark] --json
+adg render --impacted --base=<rev> [source...] [--frame=<name>] [--theme=system|light|dark|both] --json
 adg check --impacted --base=<rev> [source...] --read-only --json
 adg diff --base=<rev> --impacted [source...] --json
 ```
@@ -793,7 +795,7 @@ A first argument that names a command runs it; any other argument is a directory
 - `init` creates `adg.config.mjs` requiring `>=0.5.0`, required tokens, production source directories, fixtures/art, editor configuration and ignore entries. A fresh library gets `components/example.tsx`, `modules/example.tsx`, `surfaces/example.tsx` and `fixtures/example.ts`: one runnable downward composition with frame name `default` in each source. Explicit source names are used in place of the defaults. Existing source libraries or an existing example fixture receive no demo assets. Authored files are preserved, generated declarations are refreshed, missing ignore entries are appended, and created/skipped files are listed. It creates no study or empty studies directory.
 - `check` checks import direction and the named sources' frames, or all sources. `check.strictLayers` and `check.lifecycle` opt in to same-layer and implementation lifecycle findings; `adg init` enables both. `--read-only` skips generated type declarations and HTML build files; it runs the same import and both-theme frame checks without changing consumer files. Independent frame evaluations use up to eight pages in one Chromium context and publish findings in source, frame, and theme order.
 - `motion --coverage` runs a read-only adoption audit from the project root without rendering frames. It uses the [static motion inventory](#motion-tokens-and-patterns) to group unmapped implementation sites by file and match, and reports default roles used by active patterns or edges, unlabeled edges, and connected flows missing an anchor or declared ends. Declare an empty ends array for a flow where every state has an outgoing edge. Text lists every unscanned file and displays up to 32 other groups and 16 lines per match. Use `--json` for all locations and exclusion reasons. Exit 0 means clean, 1 means findings, and 2 means invalid configuration or an incomplete scan. See [Adopting motion](asset-rules.md#adopting-motion).
-- `render` writes `output/design/<path>/<frame>-light.png` and `-dark.png` at the given scale, for every frame or the one named.
+- `render` writes `output/design/<path>/<frame>-<theme>.png` at the given scale, for every frame or the one named. It defaults to `--theme=system` (pass `--theme=both` for both `-light.png` and `-dark.png`).
 - `compare` compares one frame; its flags override the frame's `fixture` and `capture`.
 - `owner --part` reverses a design part or whole source to active implementation bindings, including resolved selector files and regions.
 - `impact` explains direct/transitive candidates and, for Git queries, fresh materialized-input equality.
@@ -1039,7 +1041,7 @@ Both embed targets use stacked frame cards with an icon toolbar, light/dark cont
 
 Embed omits pixel-difference PNGs and caps stacked cards at 8 prioritized frames (proposed, added, direct, then inherited representatives and outliers). Codex fragments stay under 1 MB, omitting lower-priority cards when needed. Use `--format=html` for the full review.
 
-The HTML opens directly in a browser and needs no running viewer. Cards are organized into Added, Direct changes, Inherited changes, Removed and Moved. Added cards show a single preview. Changed cards show Before, After and Difference (when not omitted via `--no-difference`) in aligned panes. Each inherited group shows its causes, total and omitted counts, and one representative card. The HTML embeds assets only for displayed frames and deduplicates shared CSS rules across frames. Before and After show the compiled frames on a solid preview well. ADG's injected capture backdrop is transparent so authored surfaces and controls keep their own paint. Previews mount near the viewport. Click the **Enlarge** icon or a preview to inspect the comparison or one pane, fit it or view it at 100%. Click an available source breadcrumb and frame title to open that frame in the viewer. The link comes from the registered hub or an explicit `--viewer-url`. Use the board for comments.
+The HTML opens directly in a browser and needs no running viewer. Cards are organized into Added, Direct changes, Inherited changes, Removed and Moved. Added cards show a single preview. Changed cards show Before, After and Difference (when not omitted via `--no-difference`) in aligned panes. The masthead includes a live **Light / Dark** preview toggle that switches the page and embedded specimens without rerendering (when pixel-difference PNGs are present, switching away from the initial capture theme labels the Difference caption with its capture theme). Each inherited group shows its causes, total and omitted counts, and one representative card. The HTML embeds assets only for displayed frames and deduplicates shared CSS rules across frames. Before and After show the compiled frames on a solid preview well. ADG's injected capture backdrop is transparent so authored surfaces and controls keep their own paint. Previews mount near the viewport. Click the **Enlarge** icon or a preview to inspect the comparison or one pane, fit it or view it at 100%. Click an available source breadcrumb and frame title to open that frame in the viewer. The link comes from the registered hub or an explicit `--viewer-url`. Use the board for comments.
 
 Before sharing an offline export, open the generated artifact with network access disabled and inspect the actual frame panes, including Before and After when present. Check the embedded fonts, artwork, and computed paint in the exported theme. Include an affected frame with authored motion and verify that its specimen stays still. For embed, check the artifact in the selected host or load the generated document locally.
 
@@ -1162,9 +1164,8 @@ them in Chromium using both project font stacks, repeating as wrapping requests 
 widths. Layout reserves the larger width across themes. Rendered shape checks use
 Chromium's actual SVG transforms and text bounds. Final font review uses macOS.
 
-`render` uses a fresh page/context per frame and theme, defaults to both themes at
-2×, and writes `<out-dir>/arch/mechanisms/work/default-light.png` and
-`default-dark.png`. `--json` returns the same capture envelope used for TSX, with architecture sources relative to the project root in `data.captures`.
+`render` uses a fresh page/context per frame and theme, defaults to the system theme at
+2× (pass `--theme=both` for both `default-light.png` and `default-dark.png`), and writes `<out-dir>/arch/mechanisms/work/default-<theme>.png`. `--json` returns the same capture envelope used for TSX, with architecture sources relative to the project root in `data.captures`.
 A named architecture render writes no declarations or HTML into the source checkout;
 use an absolute output directory to keep a consumer checkout read-only.
 

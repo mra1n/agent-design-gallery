@@ -34,15 +34,16 @@ export async function withImpacted(config, args, options, command, work) {
         if (options.frame !== undefined && !chosen.length && !failures.length) {
           throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${options.frame}; choose a frame present on either side.`);
         }
+        const universe = command === 'render' ? themes : ['light', 'dark'];
         const exclusions = { source_filter: 0, frame_filter: 0, theme_filter: 0, hypothetical_input: 0, not_checked: 0 };
-        for (const row of rows) for (const theme of ['light', 'dark']) {
+        for (const row of rows) for (const theme of universe) {
           if (!sources.includes(row.source)) exclusions.source_filter++;
           else if (options.frame !== undefined && row.frame !== options.frame) exclusions.frame_filter++;
           else if (!themes.includes(theme)) exclusions.theme_filter++;
         }
         selection = { query: data.query, facts: data.facts, frames: groupImpactFrames(data.frames.filter(frame => chosen.some(row => row.source === frame.ref.source && row.frame === frame.ref.frame))
           .map(frame => ({ ...frame, themes: frame.themes.filter(row => themes.includes(row.theme)) })).filter(frame => frame.themes.length), { explain: !!options.explain }),
-        coverage: { scope: 'partial', basis: command === 'check' || command === 'compare' ? 'selected' : 'proven', expectedRows: rows.length * 2, renderedRows: 0,
+        coverage: { scope: 'partial', basis: command === 'check' || command === 'compare' ? 'selected' : 'proven', expectedRows: rows.length * universe.length, renderedRows: 0,
           provenRows: 0, uncoveredRows: 0, deletedRows: 0, exclusions, proofComplete: false }, timings: data.timings };
         const usedFacts = new Set(selection.frames.flatMap(group => group.rows.flatMap(row => (row.reasons ?? []).map(reason => reason.fact))));
         selection.facts = data.facts.filter(fact => usedFacts.has(fact.id));
@@ -69,11 +70,13 @@ export async function withImpacted(config, args, options, command, work) {
           }
           const deleted = command === 'render' ? coverage.deletedRows : 0;
           coverage.uncoveredRows = Math.max(0, coverage.expectedRows - coverage.renderedRows - coverage.provenRows - deleted);
-          coverage.scope = failures.length ? 'partial' : !coverage.expectedRows ? 'empty' : coverage.uncoveredRows || args.length || options.frame !== undefined || themes.length !== 2 ? 'partial' : 'full';
+          const themeRestricted = command !== 'render' && themes.length !== 2;
+          coverage.scope = failures.length ? 'partial' : !coverage.expectedRows ? 'empty' : coverage.uncoveredRows || args.length || options.frame !== undefined || themeRestricted ? 'partial' : 'full';
           coverage.basis = command === 'check' || command === 'compare' ? 'selected' : coverage.renderedRows ? coverage.provenRows ? 'rendered_and_proven' : 'rendered' : coverage.provenRows ? 'proven' : 'selected';
           data.impact = selection;
         };
         const next = [{ argv: ['adg', command, ...(command === 'diff' ? [`--base=${options.base}`] : command === 'check' ? ['--read-only'] : command === 'compare' ? ['--all'] : []),
+          ...(command === 'render' && themes.length === 2 ? ['--theme=both'] : []),
           ...(options.scale !== undefined && !['check', 'compare'].includes(command) ? [`--scale=${options.scale}`] : []), '--json'], reason: 'Evaluate the full project without impact filtering.' }];
         session.selection = selection; session.sources = sources; session.chosen = chosen; session.themes = themes; session.scheduled = scheduled;
         session.diffInputs = { ...inputs.session, sources,

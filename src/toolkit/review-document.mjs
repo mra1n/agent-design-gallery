@@ -36,9 +36,9 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
   const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const sections = [
-    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card)).join('') + unpreviewedNames(frame => frame.status === 'added') },
-    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card)).join('') + unpreviewedNames(frame => frame.status === 'changed' && frame.change?.kind !== 'inherited') },
-    { id: 'inherited', title: 'Inherited changes', count: counts.inherited, html: () => groups.map((group, index) => inheritedHtml(group, index, byKey)).join('') },
+    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card, null, theme)).join('') + unpreviewedNames(frame => frame.status === 'added') },
+    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card, null, theme)).join('') + unpreviewedNames(frame => frame.status === 'changed' && frame.change?.kind !== 'inherited') },
+    { id: 'inherited', title: 'Inherited changes', count: counts.inherited, html: () => groups.map((group, index) => inheritedHtml(group, index, byKey, theme)).join('') },
     { id: 'removed', title: 'Removed', count: counts.removed, html: () => namesHtml(removed.map(frame => originHtml(frame.origin))) },
     { id: 'moved', title: 'Moved', count: counts.moved, html: () => namesHtml(moved.map(({ before, after }) =>
       `${originHtml(before)}<span aria-hidden="true">→</span>${originHtml(after)}`)) },
@@ -49,7 +49,7 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
   const framesPolicy = framed ? 'frame-src about:; ' : '';
   const metadata = safeJson({ cards: cards.map(({ before, after, difference }) => ({ before, after, difference: Boolean(difference) })), attributes });
   return `<!doctype html>
-<html lang="en" data-theme="${theme}">
+<html lang="en" data-theme="${theme}" data-initial-theme="${theme}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -65,7 +65,10 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
         <code title="Base ${escape(base)}">${short(base)}</code><span class="revision-arrow" aria-hidden="true">→</span>
         <code title="Working tree ${escape(head)}">${short(head)}</code>
       </div>
-      <span class="theme-label">${theme === 'dark' ? 'Dark' : 'Light'} theme</span>
+      <div class="theme-toggle" role="group" aria-label="Preview theme" data-theme-toggle>
+        <button type="button" data-theme-choice="light" aria-pressed="${theme === 'light'}">Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="${theme === 'dark'}">Dark</button>
+      </div>
     </div>
   </header>
   <div class="shell layout">
@@ -109,7 +112,7 @@ function namesHtml(items) {
   return `<ul class="names">${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
 }
 
-function cardHtml(card, role) {
+function cardHtml(card, role, theme) {
   const id = `review-${card.index}`;
   const added = card.status === 'added';
   const panes = added ? ['after'] : ['before', 'after', ...(card.difference ? ['difference'] : [])];
@@ -126,13 +129,13 @@ function cardHtml(card, role) {
       ${panes.map(side => `<figure data-side="${side}">${added ? '' : `<figcaption>
         <span>${side[0].toUpperCase() + side.slice(1)}</span>
         ${side === 'before' && card.previousOrigin ? `<small>${escape(card.previousOrigin.title)} · ${escape(card.previousOrigin.frame)}</small>` : ''}
-        ${side === 'difference' && card.differentPixels ? `<small>${card.differentPixels.toLocaleString('en-US')} px changed</small>` : ''}
+        ${side === 'difference' ? `<span class="diff-meta">${card.differentPixels ? `<small>${card.differentPixels.toLocaleString('en-US')} px changed</small>` : ''}<small class="diff-theme-note" data-diff-theme-note hidden>${theme === 'dark' ? 'Dark' : 'Light'} diff</small></span>` : ''}
       </figcaption>`}<div class="stage">${card[side] ? `<button type="button" class="pane-trigger" data-enlarge="${side}" aria-label="Enlarge ${side} · ${escape(card.origin.frame)}" title="Enlarge ${side}">${icons.expand}</button>` : '<span class="absent">Absent at base</span>'}</div></figure>`).join('')}
     </div>
   </article>`;
 }
 
-function inheritedHtml(group, index, byKey) {
+function inheritedHtml(group, index, byKey, theme) {
   const representative = byKey.get(key(group.representative));
   const omitted = group.frames.length - 1;
   const causes = group.causes.length
@@ -140,7 +143,7 @@ function inheritedHtml(group, index, byKey) {
     : 'Shared dependencies';
   return `<section class="inherited-group" data-group="${index}" aria-labelledby="group-${index}">
     <header class="group-head"><h3 id="group-${index}">${causes}</h3><span>${countLabel(group.frames.length)}${omitted ? ` · ${omitted} omitted` : ''}</span></header>
-    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative')}</div>` : ''}
+    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative', theme)}</div>` : ''}
   </section>`;
 }
 
@@ -158,6 +161,8 @@ function mountPreviews(restore) {
   const zoomTitle = document.getElementById('zoom-title');
   const zoomScale = document.getElementById('zoom-scale');
   const zoomNames = { compare: 'Compare', before: 'Before', after: 'After', difference: 'Difference' };
+  const initialTheme = document.documentElement.dataset.initialTheme || document.documentElement.dataset.theme;
+  let activeTheme = document.documentElement.dataset.theme;
   let activeZoom;
   const expandStyle = list => {
     let out = '';
@@ -200,10 +205,13 @@ function mountPreviews(restore) {
     host.style.pointerEvents = 'none';
     frameReady.set(host, new Promise(resolve => host.addEventListener('load', resolve, { once: true })).then(async () => {
       const doc = host.contentDocument;
-      if (doc) await Promise.allSettled([doc.fonts.ready, ...[...doc.images].map(image => image.decode())]);
+      if (doc) {
+        doc.documentElement.dataset.theme = activeTheme;
+        await Promise.allSettled([doc.fonts.ready, ...[...doc.images].map(image => image.decode())]);
+      }
     }));
     const policy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none'; base-uri 'none'; form-action 'none'";
-    host.srcdoc = `<!doctype html><html data-theme="${document.documentElement.dataset.theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${escapeStyle(styleText(preview.style))}</style></head><body>${body.innerHTML}</body></html>`;
+    host.srcdoc = `<!doctype html><html data-theme="${activeTheme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${escapeStyle(styleText(preview.style))}</style></head><body>${body.innerHTML}</body></html>`;
   }
   function specimen(preview) {
     const host = document.createElement(preview.framed ? 'iframe' : 'div');
@@ -223,7 +231,10 @@ function mountPreviews(restore) {
     }
     const root = host.attachShadow({ mode: 'open' });
     root.adoptedStyleSheets = [getSheet(preview.style, true), ...(preview.extraStyles ?? []).map(i => getSheet(i))];
-    root.append(restore(body.content.cloneNode(true), attributes));
+    const fragment = restore(body.content.cloneNode(true), attributes);
+    const reviewDoc = fragment.querySelector('review-document');
+    if (reviewDoc) reviewDoc.dataset.theme = activeTheme;
+    root.append(fragment);
     return host;
   }
 
@@ -376,7 +387,17 @@ function mountPreviews(restore) {
       const pane = document.createElement('figure');
       pane.dataset.side = side;
       const caption = document.createElement('figcaption');
-      caption.textContent = zoomNames[side];
+      const title = document.createElement('span');
+      title.textContent = zoomNames[side];
+      caption.append(title);
+      if (side === 'difference') {
+        const note = document.createElement('small');
+        note.className = 'diff-theme-note';
+        note.dataset.diffThemeNote = '';
+        note.textContent = (initialTheme === 'dark' ? 'Dark' : 'Light') + ' diff';
+        note.hidden = activeTheme === initialTheme;
+        caption.append(note);
+      }
       const stage = document.createElement('div'), surface = document.createElement('div');
       stage.className = 'zoom-stage';
       surface.className = 'zoom-surface';
@@ -434,6 +455,28 @@ function mountPreviews(restore) {
   });
   const zoomSizes = new ResizeObserver(fitZoom);
   zoomSizes.observe(zoomPanes);
+  function applyTheme(nextTheme) {
+    if ((nextTheme !== 'light' && nextTheme !== 'dark') || nextTheme === activeTheme) return;
+    activeTheme = nextTheme;
+    document.documentElement.dataset.theme = activeTheme;
+    for (const button of document.querySelectorAll('[data-theme-choice]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.themeChoice === activeTheme));
+    }
+    for (const host of document.querySelectorAll('.specimen')) {
+      if (host.shadowRoot) {
+        const doc = host.shadowRoot.querySelector('review-document');
+        if (doc) doc.dataset.theme = activeTheme;
+      } else if (host.tagName === 'IFRAME' && host.contentDocument?.documentElement) {
+        host.contentDocument.documentElement.dataset.theme = activeTheme;
+      }
+    }
+    const switched = activeTheme !== initialTheme;
+    for (const note of document.querySelectorAll('[data-diff-theme-note]')) note.hidden = !switched;
+  }
+  document.querySelector('[data-theme-toggle]')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-theme-choice]');
+    if (button) applyTheme(button.dataset.themeChoice);
+  });
 }
 
 const documentStyles = `
@@ -455,7 +498,13 @@ const documentStyles = `
   .revisions{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;white-space:nowrap}
   .revisions code{color:var(--muted)}
   .revision-arrow{color:var(--accent)}
-  .theme-label{line-height:1;white-space:nowrap;color:var(--muted);border-left:1px solid var(--line);padding-left:14px;font-size:11px}
+  .theme-toggle{display:inline-flex;align-items:center;gap:4px;border-left:1px solid var(--line);padding-left:14px}
+  .theme-toggle button{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:3px 9px;
+    border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12px;line-height:1.2;white-space:nowrap}
+  .theme-toggle button:hover,.theme-toggle button[aria-pressed="true"]{background:var(--nav-tint);color:var(--accent)}
+  .diff-meta{display:inline-flex;align-items:baseline;gap:6px}
+  .diff-theme-note{color:var(--warning)}
+  .diff-theme-note[hidden]{display:none}
   .layout{padding-block:21px 72px}
   main{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:42px}
   [data-section],.frame-card{scroll-margin-top:24px}
@@ -541,7 +590,7 @@ const documentStyles = `
   .zoom-stage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--well);border-radius:7px}
   .zoom-surface{width:max(100%,calc(var(--plane-width) + 16px));min-height:max(100%,calc(var(--plane-height) + 16px));display:grid;place-items:center}
   @media(max-width:760px){.layout{padding-top:14px}.panes{gap:7px}.section-head h2{font-size:20px}.zoom-header{flex-wrap:wrap}}
-  @media(max-width:540px){.panes,#added .section-body{grid-template-columns:minmax(0,1fr)}.theme-label{display:none}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
-    .revisions{gap:5px}.revisions code{font-size:9px}h1{font-size:15px}h1 span{font-size:11px}
+  @media(max-width:540px){.panes,#added .section-body{grid-template-columns:minmax(0,1fr)}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+    .revisions{display:none}.theme-toggle{border-left:0;padding-left:0}h1{font-size:15px}h1 span{font-size:11px}
     .section-head{margin-bottom:10px}.zoom-panes{grid-template-columns:1fr}.zoom-actions{flex-wrap:wrap}}
 `;
