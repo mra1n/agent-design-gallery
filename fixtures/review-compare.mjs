@@ -7,23 +7,40 @@ import { review } from '../src/toolkit/review.mjs';
 import { prepareAtlas } from './hub-compare.mjs';
 
 const embedFixtures = new Set(['embed-review-codex', 'embed-review-antigravity', 'embed-review-zoom']);
-export const reviewFixtures = new Set(['standalone-review', 'standalone-review-zoom', ...embedFixtures]);
+export const reviewFixtures = new Set(['standalone-review', 'standalone-review-commits', 'standalone-review-zoom', ...embedFixtures]);
 
-export async function startReviewFixture(port, directory, name) {
+export async function startReviewFixture(port, directory) {
   const project = await prepareAtlas(directory);
-  const output = path.join(directory, 'review.html');
-  const embed = embedFixtures.has(name);
-  const codex = name === 'embed-review-codex';
-  await review(await loadConfig(project), { base: 'HEAD~1', theme: 'dark', json: true, out: output,
-    ...(embed ? { format: 'embed', target: codex ? 'codex' : 'antigravity' } : {}),
-    'viewer-url': `http://127.0.0.1:${port}/p/atlas/` });
-  const artifact = await readFile(output, 'utf8');
-  const document = codex
-    ? `<!doctype html><meta charset="utf-8"><style>body{margin:8px}</style><script>window.openai={sendFollowUpMessage:async()=>{}}</script>${artifact}`
-    : artifact;
-  const server = createServer((request, response) => {
-    if (request.url !== '/') { response.writeHead(404).end(); return; }
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(document);
+  const config = await loadConfig(project);
+  const documents = new Map();
+  async function renderFixture(name) {
+    if (documents.has(name)) return documents.get(name);
+    const output = path.join(directory, `${name}.html`);
+    const embed = embedFixtures.has(name);
+    const codex = name === 'embed-review-codex';
+    const commits = name === 'standalone-review-commits';
+    await review(config, {
+      ...(commits ? { commit: ['HEAD'] } : { base: 'HEAD~1' }),
+      theme: 'dark', json: true, out: output,
+      ...(embed ? { format: 'embed', target: codex ? 'codex' : 'antigravity' } : {}),
+      'viewer-url': `http://127.0.0.1:${port}/p/atlas/`,
+    });
+    const artifact = await readFile(output, 'utf8');
+    const document = codex
+      ? `<!doctype html><meta charset="utf-8"><style>body{margin:8px}</style><script>window.openai={sendFollowUpMessage:async()=>{}}</script>${artifact}`
+      : artifact;
+    documents.set(name, document);
+    return document;
+  }
+  const server = createServer(async (request, response) => {
+    const name = request.url?.replace(/^\//, '').split('?')[0];
+    if (!reviewFixtures.has(name)) { response.writeHead(404).end(); return; }
+    try {
+      const document = await renderFixture(name);
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(document);
+    } catch (error) {
+      response.writeHead(500).end(error.message);
+    }
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -43,7 +60,7 @@ export async function readyReviewFixture(page, name) {
     await page.getByRole('button', { name: 'After', exact: true }).click();
     await page.getByRole('button', { name: '100%', exact: true }).click();
   }
-  await page.waitForFunction(() => document.querySelector('#direct [data-card]')?.dataset.ready === 'true');
+  await page.waitForFunction(() => document.querySelector('[data-section="direct"] [data-card]')?.dataset.ready === 'true');
 }
 
 export async function reviewFixtureTexts(page) {

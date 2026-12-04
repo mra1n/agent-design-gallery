@@ -67,10 +67,12 @@ Path links locate a selection within its design hierarchy. Query links open an i
 
 ```sh
 adg review --base=<rev> --json
+adg review --base=<rev> --head=<rev> --no-difference --json
+adg review --commit=<rev1> --commit=<rev2> --no-difference --json
 adg review --base=<rev> --format=png --json
 ```
 
-Choose the task's starting commit and share the artifact at `data.path`. The default HTML opens offline and supports enlargement, live Light/Dark switching, and board links. Use PNG for a static summary in clients such as Antigravity. The current system theme is the default. Use `--viewer-url` to point HTML links at a different hub, or `--exact` to compare every frame scheduled by impact analysis. See the [review handoff workflow](docs/design-toolkit.md#review-handoff).
+Choose the task's starting commit and share the artifact at `data.path`. Pass `--head=<rev>` to compare two Git commits without reading the working tree, or pass repeatable `--commit=<rev>` to review selected commits (each compared against its first parent and grouped into one review page). The default HTML opens offline and supports enlargement, live Light/Dark switching, and board links. Use PNG for a static summary in clients such as Antigravity. The current system theme is the default. Use `--viewer-url` to point HTML links at a different hub, or `--exact` to compare every frame scheduled by impact analysis. See the [review handoff workflow](docs/design-toolkit.md#review-handoff).
 
 Every command accepts `--json`: finite commands return one versioned envelope, while foreground `open`/`serve` stream NDJSON events. `render` PNGs are in `data.captures`, with CSS and PNG pixel dimensions. See the [agent CLI interface](docs/agent-interface.md) for schemas, exits and recovery actions.
 

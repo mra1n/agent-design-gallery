@@ -397,6 +397,14 @@
       ]
     },
     {
+      "implementation": { "file": "src/toolkit/review-document.mjs", "symbol": "commitGroupHtml", "anchor": "function commitGroupHtml(" },
+      "design": [
+        { "source": "design/modules/review.tsx", "part": "ReviewCommitHeader" },
+        { "source": "design/modules/review.tsx", "part": "ReviewCommitsLayout" },
+        { "source": "design/surfaces/review.tsx", "frames": ["commits"] }
+      ]
+    },
+    {
       "implementation": { "file": "src/toolkit/review-document.mjs", "symbol": "cardHtml", "anchor": "function cardHtml(" },
       "design": [{ "source": "design/modules/review.tsx", "part": "ReviewFrameCard" }]
     },

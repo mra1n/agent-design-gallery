@@ -75,6 +75,9 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    # Default standalone offline HTML (add --no-difference for code-only Before/After without diff PNGs):
    adg review --base="$base" --json
    adg review --base="$base" --no-difference --json
+   # Commit-to-commit or selected-commits review without reading the working tree:
+   adg review --base="$base" --head=HEAD --no-difference --json
+   adg review --commit=<rev1> --commit=<rev2> --no-difference --json
    # Compact inline embed (for Codex or Antigravity chat hosts):
    adg review --base="$base" --format=embed --target=codex --json
    adg review --base="$base" --format=embed --target=antigravity --json

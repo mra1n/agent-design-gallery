@@ -197,14 +197,14 @@ export async function openDiffRevision(base, root, temporaryDirectory, stateDire
 
 export async function prepareDiffInputs(config, args = [], options = {}) {
   const root = await realpath(config.root);
-  const open = options.openRevision ?? (async rev => openDiffRevision(await resolveBase(config, rev), root, options.temporaryDirectory, options['state-dir']));
-  const before = await open(options.base);
+  const open = options.openRevision ?? (async (rev, flag = '--base') => openDiffRevision(await resolveBase(config, rev, flag), root, options.temporaryDirectory, options['state-dir']));
+  const before = await open(options.base, '--base');
   const { revision: base, translate, environment: { configDependencies, baseMigration } } = before;
   const warnings = [...before.warnings];
   let target;
   const close = async () => { try { await target?.close(); } finally { await before.close(); } };
   try {
-    if (options.head) { target = await open(options.head); warnings.push(...target.warnings); }
+    if (options.head) { target = await open(options.head, '--head'); warnings.push(...target.warnings); }
     const currentConfig = { ...config, root };
     for (const key of ['design', 'arch', 'archDirectory', 'output']) {
       if (config[key]) currentConfig[key] = path.resolve(root, path.relative(config.root, config[key]));
@@ -233,11 +233,12 @@ export async function prepareDiffInputs(config, args = [], options = {}) {
         const build = async (side, index, source) => {
           if (attempts[index].has(source) || previousFailures.some(failure => failure.source === source) || built[index].has(source) || !side.sources.has(source)) return;
           attempts[index].add(source);
+          const sideTranslate = side.translate ?? (value => value);
           try {
             const work = () => buildSource(side.config, side.sources.get(source), { write: false, allowLegacy: false, snapshot: snapshots[index], browser });
-            built[index].set(source, await (side === before ? withHumanOutputMapping(work, translate) : work()));
+            built[index].set(source, await (side.translate ? withHumanOutputMapping(work, sideTranslate) : work()));
           } catch (error) {
-            failures.push(sourceFailure(error, source, index === 0 ? 'base' : 'current', translate));
+            failures.push(sourceFailure(error, source, index === 0 ? 'base' : 'current', sideTranslate));
             failed.add(source);
           }
         };

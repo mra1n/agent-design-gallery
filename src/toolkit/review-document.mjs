@@ -9,6 +9,15 @@ const label = ({ source, frame }) => `${source.replace(/^design\//, '').replace(
 const key = ({ source, frame }) => JSON.stringify([source, frame]);
 const short = revision => revision?.slice(0, 10) ?? '—';
 const countLabel = count => `${count} ${count === 1 ? 'frame' : 'frames'}`;
+const formatCommitDate = value => value ? value.slice(0, 16).replace('T', ' ') : '';
+const commitSummary = (counts, failures = 0) => [
+  counts.added && `${counts.added} added`,
+  counts.direct && `${counts.direct} direct`,
+  counts.inherited && `${counts.inherited} inherited`,
+  counts.removed && `${counts.removed} removed`,
+  counts.moved && `${counts.moved} moved`,
+  failures && `${failures} ${failures === 1 ? 'failure' : 'failures'}`,
+].filter(Boolean).join(' · ') || 'No design changes';
 const icons = {
   expand: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/></svg>',
   external: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>',
@@ -23,26 +32,97 @@ function originHtml(origin) {
   return origin.href ? `<a class="origin" href="${escape(origin.href)}" target="_blank" rel="noopener" title="${title} · Open in ADG">${content}</a>` : `<span class="origin" title="${title}">${content}</span>`;
 }
 
-export function reviewDocument(report, { properties, styleChunks, styles, templates, attributes = [] }) {
-  const { title, theme, base, head, cards, counts, groups, removed, moved, failures, unpreviewed = [] } = report;
+function changeSectionsHtml({ counts, cards, groups, removed, moved, unpreviewed = [], theme, prefix = '', groupOffset = 0, headingLevel = 2 }) {
   const byKey = new Map(cards.map(card => [key(card), card]));
   const added = cards.filter(card => card.status === 'added');
   const direct = cards.filter(card => card.status === 'changed' && card.change?.kind !== 'inherited');
+  const sectionHeading = `h${headingLevel}`;
+  const itemHeading = `h${headingLevel + 1}`;
+  const sectionId = id => prefix ? `${prefix}-${id}` : id;
+  const headingId = id => prefix ? `${prefix}-heading-${id}` : `heading-${id}`;
   const unpreviewedNames = kind => {
     const names = unpreviewed.filter(kind).map(frame => originHtml(frame.origin));
     return names.length ? `<p class="unpreviewed-label">Not previewed</p>${namesHtml(names)}` : '';
   };
-  const cssText = value => value.replace(/<\/style/gi, '<\\/style');
-  const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
-  const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const sections = [
-    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card, null, theme)).join('') + unpreviewedNames(frame => frame.status === 'added') },
-    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card, null, theme)).join('') + unpreviewedNames(frame => frame.status === 'changed' && frame.change?.kind !== 'inherited') },
-    { id: 'inherited', title: 'Inherited changes', count: counts.inherited, html: () => groups.map((group, index) => inheritedHtml(group, index, byKey, theme)).join('') },
+    { id: 'added', title: 'Added', count: counts.added, html: () => added.map(card => cardHtml(card, null, theme, itemHeading)).join('') + unpreviewedNames(frame => frame.status === 'added') },
+    { id: 'direct', title: 'Direct changes', count: counts.direct, html: () => direct.map(card => cardHtml(card, null, theme, itemHeading)).join('') + unpreviewedNames(frame => frame.status === 'changed' && frame.change?.kind !== 'inherited') },
+    { id: 'inherited', title: 'Inherited changes', count: counts.inherited, html: () => groups.map((group, index) => inheritedHtml(group, groupOffset + index, byKey, theme, itemHeading)).join('') },
     { id: 'removed', title: 'Removed', count: counts.removed, html: () => namesHtml(removed.map(frame => originHtml(frame.origin))) },
     { id: 'moved', title: 'Moved', count: counts.moved, html: () => namesHtml(moved.map(({ before, after }) =>
       `${originHtml(before)}<span aria-hidden="true">→</span>${originHtml(after)}`)) },
   ].filter(section => section.count > 0);
+  return sections.map(({ id, title, count, html }) => `<section id="${escape(sectionId(id))}" data-section="${id}" aria-labelledby="${escape(headingId(id))}">
+        <header class="section-head"><${sectionHeading} id="${escape(headingId(id))}">${title}</${sectionHeading}><span>${countLabel(count)}</span></header>
+        <div class="section-body">${html()}</div>
+      </section>`).join('');
+}
+
+function commitGroupHtml(item, theme) {
+  const { commit, counts, cards, groups, removed, moved, unpreviewed, failures, groupOffset = 0 } = item;
+  const shortSha = short(commit.sha);
+  const anchor = `commit-${shortSha}`;
+  const dateText = formatCommitDate(commit.date);
+  const body = changeSectionsHtml({ counts, cards, groups, removed, moved, unpreviewed, theme, prefix: anchor, groupOffset, headingLevel: 3 });
+  return `<section class="commit-group" id="${escape(anchor)}" data-commit="${escape(commit.sha)}" aria-labelledby="${escape(anchor)}-heading">
+      <header class="commit-head">
+        <div class="commit-title-row">
+          <code class="commit-sha" title="${escape(commit.sha)}">${escape(shortSha)}</code>
+          <h2 id="${escape(anchor)}-heading">${escape(commit.subject || shortSha)}</h2>
+          <span class="commit-counts">${escape(commitSummary(counts, failures.length))}</span>
+        </div>
+        <div class="commit-meta">
+          ${commit.author ? `<span>${escape(commit.author)}</span>` : ''}
+          ${dateText ? `<span>${escape(dateText)}</span>` : ''}
+          <span class="commit-range"><code title="Parent ${escape(commit.parent)}">${escape(short(commit.parent))}</code><span aria-hidden="true">→</span><code title="Commit ${escape(commit.sha)}">${escape(shortSha)}</code></span>
+        </div>
+      </header>
+      ${failures.length ? `<section class="failures" role="alert"><h3>Some sources could not be built</h3><ul>${failures.map(failure =>
+        `<li><code>${escape(failure.source)}</code> (${escape(failure.side)}) · ${escape(failure.message)}</li>`).join('')}</ul></section>` : ''}
+      ${body ? `<div class="commit-sections">${body}</div>` : ''}
+    </section>`;
+}
+
+function mastheadRevisions(report, activeCommits) {
+  const { base, head, currentKind, commits } = report;
+  if (commits) {
+    if (commits.length === 1) {
+      const { parent, sha } = commits[0].commit;
+      return `<code title="Parent ${escape(parent)}">${short(parent)}</code><span class="revision-arrow" aria-hidden="true">→</span>
+        <code title="Commit ${escape(sha)}">${short(sha)}</code>`;
+    }
+    const labelText = activeCommits.length === commits.length
+      ? `${commits.length} commits`
+      : `${activeCommits.length} of ${commits.length} commits changed`;
+    const tooltip = commits.map(({ commit }) => `${short(commit.sha)} ${commit.subject}`).join('\n');
+    return `<span class="commit-count" title="${escape(tooltip)}">${escape(labelText)}</span>`;
+  }
+  const headLabel = currentKind === 'revision' ? 'Head' : 'Working tree';
+  return `<code title="Base ${escape(base)}">${short(base)}</code><span class="revision-arrow" aria-hidden="true">→</span>
+        <code title="${headLabel} ${escape(head)}">${short(head)}</code>`;
+}
+
+export function reviewDocument(report, { properties, styleChunks, styles, templates, attributes = [] }) {
+  const { title, theme, cards, counts, groups, removed, moved, failures, unpreviewed = [], commits } = report;
+  const cssText = value => value.replace(/<\/style/gi, '<\\/style');
+  const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+  const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
+  const activeCommits = commits ? commits.filter(item => item.changed || item.failures.length) : [];
+  const unchangedCommits = commits ? commits.filter(item => !item.changed && !item.failures.length) : [];
+  const sectionsMarkup = commits ? '' : changeSectionsHtml({ counts, cards, groups, removed, moved, unpreviewed, theme });
+  const commitIndexMarkup = activeCommits.length > 1
+    ? `<nav class="commit-index" aria-label="Reviewed commits"><ul>${activeCommits.map(item => {
+      const shortSha = short(item.commit.sha);
+      return `<li><a href="#commit-${escape(shortSha)}"><code>${escape(shortSha)}</code><span class="commit-index-subject">${escape(item.commit.subject || shortSha)}</span><span class="commit-index-meta">${escape([item.commit.author, commitSummary(item.counts, item.failures.length)].filter(Boolean).join(' · '))}</span></a></li>`;
+    }).join('')}</ul></nav>` : '';
+  const commitsMarkup = commits
+    ? `${commitIndexMarkup}${activeCommits.map(item => commitGroupHtml(item, theme)).join('')}${activeCommits.length ? '' : `<p>No changed frames across ${commits.length} ${commits.length === 1 ? 'commit' : 'commits'}.</p>`}${unchangedCommits.length ? `<section class="unchanged-commits" id="unchanged-commits" aria-labelledby="heading-unchanged-commits">
+        <header class="section-head"><h2 id="heading-unchanged-commits">Unchanged commits</h2><span>${unchangedCommits.length} ${unchangedCommits.length === 1 ? 'commit' : 'commits'}</span></header>
+        <ul class="names">${unchangedCommits.map(({ commit }) => {
+          const dateText = formatCommitDate(commit.date);
+          return `<li><code>${escape(short(commit.sha))}</code><strong>${escape(commit.subject || short(commit.sha))}</strong><span class="commit-author">${escape([commit.author, dateText].filter(Boolean).join(' · '))}</span></li>`;
+        }).join('')}</ul>
+      </section>` : ''}` : '';
   const script = `(${mountPreviews.toString()})(${restoreSpecimenAttributes.toString()});`;
   const hash = createHash('sha256').update(script).digest('base64');
   const framed = cards.some(card => card.before?.framed || card.after?.framed);
@@ -62,8 +142,7 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
     <div class="shell masthead-inner">
       <h1 title="${escape(title)} · Design review">${escape(title)} <span>Review</span></h1>
       <div class="revisions" aria-label="Compared revisions">
-        <code title="Base ${escape(base)}">${short(base)}</code><span class="revision-arrow" aria-hidden="true">→</span>
-        <code title="Working tree ${escape(head)}">${short(head)}</code>
+        ${mastheadRevisions(report, activeCommits)}
       </div>
       <div class="theme-toggle" role="group" aria-label="Preview theme" data-theme-toggle>
         <button type="button" data-theme-choice="light" aria-pressed="${theme === 'light'}">Light</button>
@@ -73,15 +152,10 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
   </header>
   <div class="shell layout">
     <main>
-      ${failures.length ? `<section class="failures" role="alert"><h2>Some sources could not be built</h2><ul>${failures.map(failure =>
+      ${!commits && failures.length ? `<section class="failures" role="alert"><h2>Some sources could not be built</h2><ul>${failures.map(failure =>
         `<li><code>${escape(failure.source)}</code> (${escape(failure.side)}) · ${escape(failure.message)}</li>`).join('')}</ul></section>` : ''}
       ${unpreviewed.length ? `<p class="preview-limit" role="status">Showing ${cards.length} of ${cards.length + unpreviewed.length} frame previews. The rest are listed by name; rerun with <code>--max-frames=0</code> to preview every frame.</p>` : ''}
-      ${sections.map(({ id, title, count, html }) => `<section id="${id}" data-section="${id}" aria-labelledby="heading-${id}">
-        <header class="section-head"><h2 id="heading-${id}">${title}</h2><span>${countLabel(count)}</span></header>
-        <div class="section-body">${html()}</div>
-      </section>`).join('')}
-      ${sections.length ? '' : '<p>No changed frames.</p>'}
-      ${renderCaptureExemptions(report.captureExemptions)}
+      ${commits ? `${commitsMarkup}${renderCaptureExemptions(report.captureExemptions)}` : `${sectionsMarkup}${sectionsMarkup ? '' : '<p>No changed frames.</p>'}${renderCaptureExemptions(report.captureExemptions)}`}
     </main>
   </div>
   <dialog id="frame-zoom" aria-labelledby="zoom-title">
@@ -112,7 +186,7 @@ function namesHtml(items) {
   return `<ul class="names">${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
 }
 
-function cardHtml(card, role, theme) {
+function cardHtml(card, role, theme, headingTag = 'h3') {
   const id = `review-${card.index}`;
   const added = card.status === 'added';
   const panes = added ? ['after'] : ['before', 'after', ...(card.difference ? ['difference'] : [])];
@@ -120,7 +194,7 @@ function cardHtml(card, role, theme) {
   return `<article class="frame-card" id="${id}" data-card="${card.index}" data-status="${card.status}"
     data-source="${escape(card.source)}" data-frame="${escape(card.frame)}" ${role ? `data-role="${role.toLowerCase()}"` : ''} aria-labelledby="${id}-title">
     <header class="card-head">
-      <h3 id="${id}-title">${originHtml(card.origin)}</h3>
+      <${headingTag} id="${id}-title">${originHtml(card.origin)}</${headingTag}>
       <div class="card-meta">${role ? `<span class="role-label">${role}</span>` : ''}
         <button type="button" class="enlarge" data-enlarge="${added ? 'after' : 'compare'}" aria-label="${enlargeLabel}" title="${enlargeLabel}">${icons.expand}</button>
       </div>
@@ -135,15 +209,15 @@ function cardHtml(card, role, theme) {
   </article>`;
 }
 
-function inheritedHtml(group, index, byKey, theme) {
+function inheritedHtml(group, index, byKey, theme, headingTag = 'h3') {
   const representative = byKey.get(key(group.representative));
   const omitted = group.frames.length - 1;
   const causes = group.causes.length
     ? `<span class="cause-list" data-causes>${group.causes.map(cause => `<code>${escape(cause)}</code>`).join('')}</span><button type="button" class="cause-more" data-causes-more hidden aria-expanded="false"></button>`
     : 'Shared dependencies';
   return `<section class="inherited-group" data-group="${index}" aria-labelledby="group-${index}">
-    <header class="group-head"><h3 id="group-${index}">${causes}</h3><span>${countLabel(group.frames.length)}${omitted ? ` · ${omitted} omitted` : ''}</span></header>
-    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative', theme)}</div>` : ''}
+    <header class="group-head"><${headingTag} id="group-${index}">${causes}</${headingTag}><span>${countLabel(group.frames.length)}${omitted ? ` · ${omitted} omitted` : ''}</span></header>
+    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative', theme, headingTag)}</div>` : ''}
   </section>`;
 }
 
@@ -308,7 +382,7 @@ function mountPreviews(restore) {
 
   const groupHeads = [...document.querySelectorAll('.group-head')];
   function fitCauses(head) {
-    const heading = head.querySelector('h3');
+    const heading = head.querySelector('h3,h4');
     const list = heading?.querySelector('[data-causes]');
     const more = heading?.querySelector('[data-causes-more]');
     if (!list || !more) return;
@@ -487,7 +561,7 @@ const documentStyles = `
     --line:#313a49;--ink:#eff3f9;--muted:#a5b0c2;--accent:#afc4ff;--nav-tint:#232e47;--positive:#8ed2ab;--warning:#f2cc60;--danger:#f08b80;}
   *,*::before,*::after{box-sizing:border-box}
   body{margin:0;background:var(--page);color:var(--ink);font-size:14px;line-height:1.5}
-  h1,h2,h3,p,ul,figure{margin:0} a{color:inherit;text-decoration:none}
+  h1,h2,h3,h4,p,ul,figure{margin:0} a{color:inherit;text-decoration:none}
   code,#zoom-scale{font:12px/1.5 ui-monospace,"SF Mono",Menlo,monospace}
   :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   .shell{max-width:1680px;margin-inline:auto;padding-inline:clamp(16px,2.6vw,42px)}
@@ -507,23 +581,40 @@ const documentStyles = `
   .diff-theme-note[hidden]{display:none}
   .layout{padding-block:21px 72px}
   main{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:42px}
-  [data-section],.frame-card{scroll-margin-top:24px}
+  [data-section],.commit-group,.frame-card{scroll-margin-top:24px}
+  .commit-index ul{list-style:none;padding:8px 12px;display:grid;gap:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+  .commit-index a{display:flex;align-items:baseline;gap:10px;padding:4px 6px;border-radius:6px;min-width:0}
+  .commit-index a:hover{background:var(--group)}
+  .commit-index code{color:var(--accent);flex:none}
+  .commit-index-subject{flex:1;min-width:0;font-weight:560;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .commit-index-meta{flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
+  .commit-group{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}
+  .commit-head{display:grid;gap:5px;padding:12px 16px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+  .commit-title-row{display:flex;align-items:baseline;gap:10px;min-width:0}
+  .commit-sha{flex:none;color:var(--accent);background:var(--nav-tint);border-radius:5px;padding:1px 7px}
+  .commit-title-row h2{flex:1;min-width:0;font-size:18px;letter-spacing:-.02em;font-weight:650;overflow-wrap:anywhere}
+  .commit-counts{flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
+  .commit-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
+  .commit-range{display:inline-flex;align-items:baseline;gap:5px;margin-left:auto}
+  .commit-sections{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;min-width:0}
+  .commit-author{margin-left:auto;font-size:12px;color:var(--muted)}
   .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:13px;padding-bottom:10px;border-bottom:1px solid var(--line)}
   .section-head h2{font-size:22px;letter-spacing:-.025em;font-weight:650}
-  #added .section-head h2{color:var(--positive)}
-  #direct .section-head h2,#inherited .section-head h2{color:var(--warning)}
-  #removed .section-head h2{color:var(--danger)}
+  .section-head h3{font-size:16px;letter-spacing:-.015em;font-weight:640}
+  [data-section="added"] .section-head :is(h2,h3){color:var(--positive)}
+  [data-section="direct"] .section-head :is(h2,h3),[data-section="inherited"] .section-head :is(h2,h3){color:var(--warning)}
+  [data-section="removed"] .section-head :is(h2,h3){color:var(--danger)}
   .section-head>span,.group-head>span{color:var(--muted);font-size:12px;white-space:nowrap}
   .section-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
-  #inherited .section-body{gap:22px}
-  #added .section-body{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
-  #added .frame-card,#added .panes figure{display:flex;flex-direction:column}
-  #added .panes{flex:1;align-items:stretch}
-  #added .stage{flex:1}
+  [data-section="inherited"] .section-body{gap:22px}
+  [data-section="added"] .section-body{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  [data-section="added"] .frame-card,[data-section="added"] .panes figure{display:flex;flex-direction:column}
+  [data-section="added"] .panes{flex:1;align-items:stretch}
+  [data-section="added"] .stage{flex:1}
   .frame-card{border:1px solid var(--line);border-radius:11px;min-width:0;overflow:hidden;background:var(--panel);--plane-height:0px}
   .frame-card:target{border-color:var(--accent)}
   .card-head{padding:6px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
-  .card-head h3{flex:1;min-width:0}
+  .card-head :is(h3,h4){flex:1;min-width:0}
   .origin{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
   .origin strong{color:var(--ink);font-size:15px;font-weight:640;line-height:1.25}
   .origin strong svg{display:inline-block;vertical-align:-2px;margin-left:5px;color:var(--accent)}
@@ -557,8 +648,8 @@ const documentStyles = `
   .inherited-group{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
   .group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px;min-width:0}
   .group-head[data-expanded="true"]{align-items:flex-start}
-  .group-head h3{display:flex;align-items:center;gap:8px;min-width:0;flex:1;font-size:13px}
-  .group-head[data-expanded="true"] h3{align-items:flex-start;flex-wrap:wrap;gap:6px 8px}
+  .group-head :is(h3,h4){display:flex;align-items:center;gap:8px;min-width:0;flex:1;font-size:13px}
+  .group-head[data-expanded="true"] :is(h3,h4){align-items:flex-start;flex-wrap:wrap;gap:6px 8px}
   .cause-list{display:flex;align-items:baseline;gap:10px;min-width:0;overflow:hidden;white-space:nowrap}
   .group-head[data-expanded="true"] .cause-list{flex-wrap:wrap;white-space:normal;gap:5px 10px;overflow:visible}
   .group-head code{color:var(--muted);flex:none;white-space:nowrap}
@@ -571,7 +662,7 @@ const documentStyles = `
   .names{list-style:none;padding:10px 13px;display:grid;gap:9px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
   .names li{display:flex;gap:9px;flex-wrap:wrap;overflow-wrap:anywhere}
   .failures{padding:14px 17px;border:1px solid var(--warning);border-radius:9px}
-  .failures h2{font-size:16px;color:var(--warning)}
+  .failures :is(h2,h3){font-size:16px;color:var(--warning)}
   .zoom-open{overflow:hidden}
   #frame-zoom{padding:0;color:var(--ink);background:var(--top);border:1px solid var(--line);border-radius:12px;width:min(1640px,calc(100% - 34px));
     height:calc(100% - 34px);max-width:none;max-height:none;overflow:hidden}
@@ -590,7 +681,7 @@ const documentStyles = `
   .zoom-stage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--well);border-radius:7px}
   .zoom-surface{width:max(100%,calc(var(--plane-width) + 16px));min-height:max(100%,calc(var(--plane-height) + 16px));display:grid;place-items:center}
   @media(max-width:760px){.layout{padding-top:14px}.panes{gap:7px}.section-head h2{font-size:20px}.zoom-header{flex-wrap:wrap}}
-  @media(max-width:540px){.panes,#added .section-body{grid-template-columns:minmax(0,1fr)}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
-    .revisions{display:none}.theme-toggle{border-left:0;padding-left:0}h1{font-size:15px}h1 span{font-size:11px}
+  @media(max-width:540px){.panes,[data-section="added"] .section-body{grid-template-columns:minmax(0,1fr)}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+    .revisions,.commit-index-meta{display:none}.theme-toggle{border-left:0;padding-left:0}.commit-title-row{flex-wrap:wrap}.commit-range{margin-left:0}h1{font-size:15px}h1 span{font-size:11px}
     .section-head{margin-bottom:10px}.zoom-panes{grid-template-columns:1fr}.zoom-actions{flex-wrap:wrap}}
 `;

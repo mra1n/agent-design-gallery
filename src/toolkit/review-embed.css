@@ -58,6 +58,7 @@
 #embed-root .card-head a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 #embed-root .card-actions { flex: none; flex-wrap: nowrap; gap: 2px; margin-left: auto; }
 #embed-root .badge { padding: 0 4px; border-radius: 4px; background: var(--embed-sunken); }
+#embed-root .commit-badge { font-family: var(--embed-mono); }
 #embed-root .card-note { margin: 4px 2px 0; overflow-wrap: anywhere; }
 
 #embed-root .comparison {

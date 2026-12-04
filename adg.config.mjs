@@ -229,7 +229,7 @@ export default {
           return async()=>{try{await server.close();}finally{await rm(temporary,{recursive:true,force:true});}};
         }
         if (reviewFixtures.has(selectedFixture)) {
-          const close = await startReviewFixture(port, temporary, selectedFixture);
+          const close = await startReviewFixture(port, temporary);
           return async () => { try { await close(); } finally { await rm(temporary, { recursive: true, force: true }); } };
         }
         if (Object.hasOwn(hubFixtures, selectedFixture)) {
@@ -246,7 +246,7 @@ export default {
     fixture(name) {
       selectedFixture = name;
       if (playbackFixture(name)) return {url:playbackURL(name),theme:name === 'flow-hotspots' ? 'dark' : 'light',locale:'en-US',timezone:'UTC',clock};
-      if (reviewFixtures.has(name)) return { url: '/', theme: 'dark', locale: 'en-US', timezone: 'UTC', clock };
+      if (reviewFixtures.has(name)) return { url: `/${name}`, theme: 'dark', locale: 'en-US', timezone: 'UTC', clock };
       if (Object.hasOwn(hubFixtures, name)) return { url: hubFixtures[name], theme: 'light', locale: 'en-US', timezone: 'UTC', clock };
       const state = fixtureStates[name];
       if (!state) throw new Error(`Unknown ADG fixture ${name}; choose ${Object.keys(fixtureStates).join(', ')}`);

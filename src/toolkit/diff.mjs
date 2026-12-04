@@ -289,7 +289,7 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
   const hiddenMoveReasons = new Set();
   const cachedCaptures = new Map(allThemes.map(theme => [theme, new Map()]));
   const concurrency = Math.min(8, availableParallelism());
-  const thresholds = config.diff?.thresholds ?? resolveDiffPolicy().thresholds;
+  const thresholds = (session?.diffInputs.after.config ?? config).diff?.thresholds ?? resolveDiffPolicy().thresholds;
   const includeDifference = !omitDifference && !['embed', 'png', 'rows'].includes(reviewFormat);
   const beforeCrop = includeDifference || reviewFormat === 'png';
   const partScale = livePreview ? Number(options.partScale ?? 2) : scale;
@@ -448,7 +448,7 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
       await mkdir(output, { recursive: true });
       await openBrowser();
       const model = buildReview({ ...data, complete: !data.failures.length }, reviewImages, { label: config.name ?? path.basename(config.root) });
-      const designDirs = { before: relative(inputs.before.config, inputs.before.config.design), after: relative(config, config.design) };
+      const designDirs = { before: relative(inputs.before.config, inputs.before.config.design), after: relative(inputs.after.config, inputs.after.config.design) };
       data.review.sheet = await renderSheet(browser, model, sheetTheme, path.join(output, 'review-sheet.png'), completed, designDirs);
     });
   } catch (error) {

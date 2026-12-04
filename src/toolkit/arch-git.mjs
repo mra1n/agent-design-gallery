@@ -240,21 +240,31 @@ export async function revisionChanges(base, head = null) {
   }
   return changes.sort((a, b) => (a.after ?? a.before) < (b.after ?? b.before) ? -1 : (a.after ?? a.before) > (b.after ?? b.before) ? 1 : 0);
 }
-export async function resolveBase(config, rev) {
-  if(typeof rev!=='string'||!rev.trim())throw new CliError('USAGE_INVALID', 'Set --base to a Git revision, for example HEAD.');
+export async function resolveBase(config, rev, flag = '--base') {
+  if(typeof rev!=='string'||!rev.trim())throw new CliError('USAGE_INVALID', `Set ${flag} to a Git revision, for example HEAD.`);
   let root;
   try { root=await realpath((await git(config.root,['rev-parse','--show-toplevel'])).trim()); }
   catch(error) {
     if(error.code==='GIT_UNAVAILABLE')throw error;
-    throw new CliError('GIT_BASE_INVALID', 'This project is not in a Git repository; run from a repository or initialize one before using --base.', { cause: error, context: { project: config.root, gitCause: 'repository' } });
+    throw new CliError('GIT_BASE_INVALID', `This project is not in a Git repository; run from a repository or initialize one before using ${flag}.`, { cause: error, context: { project: config.root, gitCause: 'repository' } });
   }
   try {
     const sha=(await git(root,['rev-parse','--verify','--end-of-options',`${rev}^{commit}`])).trim();
     return {root,rev,sha};
   } catch(error) {
     if(error.code==='GIT_UNAVAILABLE')throw error;
-    throw new CliError('GIT_BASE_INVALID', `Unknown Git revision ${rev}; choose an existing commit or fetch the revision and retry --base.`, { cause: error, context: { project: root, gitCause: 'revision' } });
+    throw new CliError('GIT_BASE_INVALID', `Unknown Git revision ${rev}; choose an existing commit or fetch the revision and retry ${flag}.`, { cause: error, context: { project: root, gitCause: 'revision' } });
   }
+}
+export async function resolveCommit(config, rev) {
+  const resolved = await resolveBase(config, rev, '--commit');
+  const metadata = await git(resolved.root, ['show', '-s', '--format=%P%x00%an%x00%aI%x00%s', resolved.sha]);
+  const [parentsRaw = '', author = '', date = '', subject = ''] = metadata.replace(/\r?\n$/, '').split('\0');
+  const parents = parentsRaw.trim() ? parentsRaw.trim().split(/\s+/) : [];
+  if (!parents.length) {
+    throw new CliError('GIT_BASE_INVALID', `Commit ${rev} has no parent commit to compare against.`, { context: { project: resolved.root, gitCause: 'revision' } });
+  }
+  return { root: resolved.root, rev, sha: resolved.sha, parent: parents[0], author, date, subject };
 }
 export async function readBase(base, file) {
   const name=path.relative(base.root,await physicalPath(file)).split(path.sep).join('/');

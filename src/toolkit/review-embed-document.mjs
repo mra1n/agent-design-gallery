@@ -34,12 +34,15 @@ function summaryLine(report) {
 function cardHtml(card, index, codex) {
   const { origin } = card;
   const badge = card.proposed ? 'Proposed' : card.status === 'added' ? 'Added' : card.change?.kind === 'inherited' ? 'Inherited' : '';
+  const commitBadge = card.commit
+    ? `<span class="badge commit-badge" title="${escape(`${card.commit.sha.slice(0, 10)} · ${card.commit.author}: ${card.commit.subject}`)}">${escape(short(card.commit.sha))}${card.commit.author ? ` · ${escape(card.commit.author)}` : ''}</span>`
+    : '';
   const title = escape(origin.frame);
   return `<article class="frame-card" data-embed-card="${index}" aria-labelledby="embed-frame-${index}">
     <header class="card-head">
       <h2 id="embed-frame-${index}">${origin.href
         ? `<a href="${escape(origin.href)}" target="_blank" rel="noopener">${title}</a>` : title}</h2>
-      ${badge ? `<span class="badge">${badge}</span>` : ''}
+      ${badge ? `<span class="badge">${badge}</span>` : ''}${commitBadge}
       <div class="card-actions">
         ${iconButton('maximize-2', 'Enlarge ' + origin.frame, 'data-enlarge', { codex })}
         ${codex ? iconButton('message-square-plus', 'Use this frame in Codex', 'data-handoff', { codex, hidden: true }) : ''}
@@ -48,6 +51,20 @@ function cardHtml(card, index, codex) {
     <div class="comparison-slot" data-stage-host></div>
     ${card.note ? `<div class="card-note">${escape(card.note)}</div>` : ''}
   </article>`;
+}
+
+function revisionsHtml(report) {
+  const { base, head, currentKind, commits } = report;
+  if (commits?.length) {
+    if (commits.length === 1) {
+      return `<code>${escape(short(commits[0].parent))}</code> → <code>${escape(short(commits[0].sha))}</code>`;
+    }
+    const changed = commits.filter(item => item.changed).length;
+    const label = changed === commits.length ? `${commits.length} commits` : `${changed}/${commits.length} commits`;
+    return `<span title="${escape(commits.map(item => `${short(item.sha)} ${item.subject}`).join('\n'))}">${escape(label)}</span>`;
+  }
+  const right = currentKind === 'revision' ? short(head) : (!head || head === base ? 'Working' : short(head));
+  return `<code>${escape(short(base))}</code> → <code>${escape(right)}</code>`;
 }
 
 export function reviewEmbedDocument(report, { properties, styleChunks, styles, templates, attributes = [] }, target = 'antigravity') {
@@ -65,7 +82,7 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
   <header class="review-toolbar" data-review-options>
     ${viewOptions(theme, changed, codex)}
     <span class="summary">${escape(summaryLine(report))}</span>
-    <span class="revisions"><code>${escape(short(base))}</code> → <code>${escape(!head || head === base ? 'Working' : short(head))}</code></span>
+    <span class="revisions">${revisionsHtml(report)}</span>
   </header>
   ${failures.length ? `<section class="failures" role="alert"><strong>Some sources could not be built</strong><ul>${failures.map(f =>
     `<li><code>${escape(f.source)}</code> (${escape(f.side)}): ${escape(f.message)}</li>`).join('')}</ul></section>` : ''}

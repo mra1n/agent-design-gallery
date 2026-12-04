@@ -192,9 +192,9 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
     }
   }
 
-  function compileFrame(ref, size, side) {
+  function compileFrame(ref, size, side, sourceBuilt = built) {
     if (!ref) return null;
-    const source = built[side].get(ref.source);
+    const source = sourceBuilt[side].get(ref.source);
     const frame = source?.frames.find(frame => frame.name === ref.frame);
     if (!frame || !size) throw Error(`Missing ${side} source for ${ref.source}#${ref.frame}`);
     const fragment = parseFragment(frame.html);

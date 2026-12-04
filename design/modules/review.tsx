@@ -1,5 +1,5 @@
 import { Frame, Icon } from 'adg';
-import { addedFrame, changedFrame, reviewProject } from '../fixtures/review';
+import { addedFrame, changedFrame, reviewCommit, reviewProject } from '../fixtures/review';
 
 type Fixture = typeof changedFrame;
 
@@ -69,10 +69,28 @@ export function ReviewFrameCard(fixture: Fixture) {
   </article>;
 }
 
-function SectionTitle({ title, count }: { title: string; count: number }) {
+function SectionTitle({ title, count, sub = false }: { title: string; count: number; sub?: boolean }) {
   return <header class="mb-[13px] flex items-baseline justify-between border-b border-border pb-[10px]">
-    <h2 class="text-[22px] font-[650] leading-[1.5] tracking-tight">{title}</h2>
+    {sub
+      ? <h3 class="text-[16px] font-[640] leading-[1.5] tracking-tight">{title}</h3>
+      : <h2 class="text-[22px] font-[650] leading-[1.5] tracking-tight">{title}</h2>}
     <span class="text-meta text-text-secondary">{count} {count === 1 ? 'frame' : 'frames'}</span>
+  </header>;
+}
+
+export function ReviewCommitHeader() {
+  const { sha, parent, author, date, subject, summary } = reviewCommit;
+  return <header class="grid gap-[5px] rounded-[11px] border border-border bg-surface px-4 py-3">
+    <div class="flex items-baseline gap-[10px]">
+      <code class="shrink-0 rounded-[5px] bg-surface-sunken px-[7px] py-px font-mono text-meta text-accent">{sha}</code>
+      <h2 class="min-w-0 flex-1 text-[18px] font-[650] leading-[1.5] tracking-tight">{subject}</h2>
+      <span class="shrink-0 text-meta text-text-secondary">{summary}</span>
+    </div>
+    <div class="flex flex-wrap items-baseline gap-x-[14px] gap-y-1 text-meta text-text-secondary">
+      <span>{author}</span>
+      <span>{date}</span>
+      <span class="ml-auto inline-flex items-baseline gap-[5px]"><code class="font-mono">{parent}</code><span aria-hidden="true">→</span><code class="font-mono">{sha}</code></span>
+    </div>
   </header>;
 }
 
@@ -82,6 +100,21 @@ export function ReviewLayout() {
     <main class="flex flex-col gap-[42px] px-[38px] pt-[21px]">
       <section><SectionTitle title="Added" count={1} /><div class="grid grid-cols-2 gap-[14px]"><ReviewFrameCard {...addedFrame} /></div></section>
       <section><SectionTitle title="Direct changes" count={1} /><ReviewFrameCard {...changedFrame} /></section>
+    </main>
+  </div>;
+}
+
+export function ReviewCommitsLayout() {
+  return <div class="h-full w-full overflow-hidden bg-canvas text-body leading-[1.5] text-text">
+    <ReviewHeader />
+    <main class="flex flex-col gap-[42px] px-[38px] pt-[21px]">
+      <section class="flex flex-col gap-6">
+        <ReviewCommitHeader />
+        <div class="flex flex-col gap-7">
+          <section><SectionTitle title="Added" count={1} sub /><div class="grid grid-cols-2 gap-[14px]"><ReviewFrameCard {...addedFrame} /></div></section>
+          <section><SectionTitle title="Direct changes" count={1} sub /><ReviewFrameCard {...changedFrame} /></section>
+        </div>
+      </section>
     </main>
   </div>;
 }
@@ -108,8 +141,10 @@ export function ReviewZoom() {
 
 export default () => [
   <Frame name="review-header" width={1100}><div class="w-[1100px]"><ReviewHeader /></div></Frame>,
+  <Frame name="review-commit-header" width={1100}><div class="w-[1100px]"><ReviewCommitHeader /></div></Frame>,
   <Frame name="review-frame-card-added" width={540}><div class="w-[540px]"><ReviewFrameCard {...addedFrame} /></div></Frame>,
   <Frame name="review-frame-card-changed" width={900}><div class="w-[900px]"><ReviewFrameCard {...changedFrame} /></div></Frame>,
   <Frame name="review-layout" width={1440} height={900}><div class="h-[900px] w-[1440px]"><ReviewLayout /></div></Frame>,
+  <Frame name="review-commits-layout" width={1440} height={900}><div class="h-[900px] w-[1440px]"><ReviewCommitsLayout /></div></Frame>,
   <Frame name="review-zoom" width={1440} height={900}><div class="h-[900px] w-[1440px] p-[17px]"><ReviewZoom /></div></Frame>,
 ];
