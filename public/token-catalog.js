@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 
 const categories = [
-  ['Colors', 'palette', 'colour'], ['Typography', 'type', 'type'], ['Spacing & size', 'ruler', 'sizing'],
+  ['Colors', 'palette', 'colour'], ['Images', 'layout-grid', 'images'], ['Typography', 'type', 'type'], ['Spacing & size', 'ruler', 'sizing'],
   ['Radii', 'corner-up-right', 'shape'], ['Shadows', 'layers', 'elevation'], ['Motion', 'timer', 'motion'],
   ['Other', 'list', null],
 ];
@@ -28,6 +28,7 @@ function isColor(value) {
 
 function categoryFor(name, value) {
   if (isColor(value)) return 'Colors';
+  if (/^(?:url|image-set|(?:repeating-)?(?:linear|radial|conic)-gradient)\(/i.test(value)) return 'Images';
   if (/^--(?:font|text|leading|tracking|line-height|letter-spacing)(?:-|$)/.test(name)) return 'Typography';
   if (/^--radius(?:-|$)/.test(name)) return 'Radii';
   if (/^--shadow(?:-|$)/.test(name)) return 'Shadows';
@@ -59,6 +60,9 @@ function valuePreview(group, value) {
   if (group === 'Colors' && isColor(value)) {
     preview = element('span', 'token-swatch');
     preview.style.backgroundColor = value;
+  } else if (group === 'Images' && CSS.supports('background-image', value)) {
+    preview = element('span', 'token-swatch');
+    preview.style.backgroundImage = value;
   } else if (/^(?:\d+(?:\.\d+)?|\.\d+)px$/i.test(value) || value === '0') {
     if (group === 'Spacing & size' && parseFloat(value) > 0) {
       preview = element('span', 'token-length');

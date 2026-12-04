@@ -1,4 +1,5 @@
-import { parseTokens, themeCss } from '../toolkit/tokens.mjs';
+import { imageTokenKind, parseTokens, themeColorTokens } from '../toolkit/tokens.mjs';
+import { parse } from 'postcss';
 import { motionBoardCss, motionCards } from './motion-board.mjs';
 import { escape } from '../toolkit/html.mjs';
 import { boardCss, boardHeader, sectionMarkup, boardWidth, specimenWidth } from './board.mjs';
@@ -14,6 +15,12 @@ const tokenStyles = `
 [data-adg-token] small{display:block;margin-top:2px;color:var(--text-tertiary,#777);font:var(--text-caption,11px)/16px var(--font-mono,ui-monospace,monospace);overflow-wrap:anywhere}
 [data-adg-token-swatch]{display:flex;height:72px;margin-bottom:8px;overflow:hidden;border:1px solid var(--border,#deded9);border-radius:var(--radius-tile,var(--radius-row,8px))}
 [data-adg-token-swatch]>span{flex:1;min-width:0}
+[data-adg-image-grid]{grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-adg-image-swatch]{height:96px}
+[data-adg-image-swatch]>span{background-repeat:no-repeat;background-size:100% 100%}
+[data-adg-image-swatch]>[data-swatch-theme="dark"]{background-color:var(--adg-preview-dark)}
+[data-adg-image-swatch]>[data-swatch-theme="light"]{background-color:var(--adg-preview-light)}
+[data-adg-image-swatch="pattern"]>span{background-repeat:repeat;background-size:auto}
 [data-adg-type-scale]{display:flex;flex-direction:column}
 [data-adg-type-row]{display:grid;grid-template-columns:160px minmax(0,1fr) 160px;align-items:baseline;gap:24px;padding:16px 0;border-bottom:1px solid var(--border,#deded9)}
 [data-adg-type-row]>small{text-align:right}
@@ -41,14 +48,13 @@ const tokenStyles = `
 `;
 
 function tokenHeadings(css) {
-  const root = /:root\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? '';
+  const root = parse(css).nodes.find(node => node.selector === ':root');
+  const lines = css.split('\n');
   const headings = new Map();
   let heading;
-  for (const line of root.split('\n')) {
-    const comment = /^\s*\/\*\s*(.*?)\s*\*\/\s*$/.exec(line);
-    if (comment) { heading = comment[1]; continue; }
-    const token = /^\s*(--[\w-]+)\s*:/.exec(line);
-    if (token && heading) headings.set(token[1], heading);
+  for (const node of root.nodes) {
+    if (node.type === 'comment' && /^\s*\/\*.*\*\/\s*$/.test(lines[node.source.start.line - 1])) heading = node.text.trim();
+    if (node.type === 'decl' && heading) headings.set(node.prop, heading);
   }
   return headings;
 }
@@ -114,11 +120,13 @@ function easingCurve(value) {
 export function tokenBoard(source, css, { projectName = 'Design library', patterns, inventory, patternError, prefix = '', patternSource = source } = {}) {
   const tokens = parseTokens(css);
   const darkValues = new Map([...tokens.light, ...tokens.dark]);
-  const themes = themeCss(tokens);
-  const colours = new Set([...tokens.light.keys()].filter(name => themes.includes(`--color-${name.slice(2)}:var(`)));
+  const colours = new Set(themeColorTokens(tokens).map(({ token }) => token));
   const categories = new Map();
+  const images = new Map();
   for (const [name, value] of tokens.light) {
-    const category = tokenCategory(name, value, colours);
+    const image = imageTokenKind(tokens, value);
+    if (image) images.set(name, image);
+    const category = image ? 'image' : tokenCategory(name, resolvedValue(name, tokens.light), colours);
     if (!categories.has(category)) categories.set(category, []);
     categories.get(category).push(name);
   }
@@ -128,7 +136,9 @@ export function tokenBoard(source, css, { projectName = 'Design library', patter
   const groups = (names, render) => `<div data-adg-token-groups>${[...tokenGroups(headings, names)].map(([title, group]) =>
     `<div data-adg-token-group><h3>${escape(title)}</h3>${render(group)}</div>`).join('')}</div>`;
   const article = (name, content, attrs = '') => `<article data-adg-token data-specimen="${escape(`${source}#${name}`)}"${attrs}>${content}</article>`;
-  const label = name => caption(name, tokens.light.get(name), tokens.dark.get(name) ?? tokens.light.get(name));
+  const abbreviatedValue = value => value.replace(/url\(["']?data:([^;,]+)[^)]*\)/gi, 'url(data:$1,…)');
+  const label = name => caption(name, abbreviatedValue(tokens.light.get(name)),
+    abbreviatedValue(tokens.dark.get(name) ?? tokens.light.get(name)));
   const section = (title, content) => sectionMarkup({ title, source, content }).replace(
     `data-adg-section="${escape(source)}"`, `data-adg-section="${escape(`${source}#${title.toLowerCase()}`)}"`); 
   const sections = [];
@@ -136,12 +146,21 @@ export function tokenBoard(source, css, { projectName = 'Design library', patter
     sections.push(section('Colour', groups(categories.get('colour'), names => `<div data-adg-token-grid>${names.map(name => article(name,
       `<div data-adg-token-swatch><span style="background:${escape(light(name))}"></span><span style="background:${escape(dark(name))}"></span></div>${label(name)}`)).join('')}</div>`)));
   }
+  if (images.size) {
+    const swatch = (name, theme, value) => `<span data-swatch-theme="${theme}" aria-label="${theme === 'light' ? 'Light' : 'Dark'}" style="background-image:${escape(value(name))}"></span>`;
+    const canvas = `--adg-preview-light:${light('--canvas')};--adg-preview-dark:${dark('--canvas')}`;
+    sections.push(section('Images', groups(categories.get('image'), names => `<div data-adg-token-grid data-adg-image-grid>${names.map(name => article(name,
+      `<div data-adg-token-swatch data-adg-image-swatch="${images.get(name)}" style="${escape(canvas)}">${swatch(name, 'light', light)}${swatch(name, 'dark', dark)}</div>${label(name)}`)).join('')}</div>`)));
+  }
   if (categories.has('type') || categories.has('family') || categories.has('type-extra')) {
-    const sizeRow = name => {
+    const sizeRow = (name, group) => {
       const role = name.replace(/^--(?:font-size|text)-/, '');
       const line = [`--line-${role}`, `--line-height-${role}`, `--font-line-${role}`].find(key => tokens.light.has(key));
       const weight = [`--weight-${role}`, `--font-weight-${role}`].find(key => tokens.light.has(key));
-      const style = `font-size:var(${name});line-height:${line ? `var(${line})` : '1.4'};font-weight:${weight ? `var(${weight})` : '400'}`;
+      const displayFamily = /^display(?:-|$)/.test(role) && ['--family-display', '--font-display',
+        ...group.filter(key => /^--(?:family|font)-display-/.test(key))].find(key => tokens.light.has(key));
+      const family = [`--family-${role}`, `--font-${role}`].find(key => tokens.light.has(key)) ?? displayFamily;
+      const style = `font-size:var(${name});line-height:${line ? `var(${line})` : '1.4'};font-weight:${weight ? `var(${weight})` : '400'}${family ? `;font-family:var(${family})` : ''}`;
       const metrics = [name, line, weight].filter(Boolean).map(key => key === name ? escape(tokens.light.get(key)) : `<span data-specimen="${escape(`${source}#${key}`)}">${escape(tokens.light.get(key))}</span>`).join(' / ');
       return article(name, `<code>${escape(name)}</code><span style="${escape(style)}">The quick brown fox</span><small>${metrics}</small>`, ' data-adg-type-row');
     };
@@ -150,9 +169,9 @@ export function tokenBoard(source, css, { projectName = 'Design library', patter
       return [`--line-${role}`, `--line-height-${role}`, `--font-line-${role}`, `--weight-${role}`, `--font-weight-${role}`];
     }));
     const extras = (categories.get('type-extra') ?? []).filter(name => !paired.has(name));
-    const names = [...tokens.light.keys()].filter(name => ['type', 'family'].includes(tokenCategory(name, tokens.light.get(name), colours)) || extras.includes(name));
+    const names = [...tokens.light.keys()].filter(name => categories.get('type')?.includes(name) || categories.get('family')?.includes(name) || extras.includes(name));
     sections.push(section('Type', groups(names, group => {
-      const sizes = group.filter(name => categories.get('type')?.includes(name)).map(sizeRow).join('');
+      const sizes = group.filter(name => categories.get('type')?.includes(name)).map(name => sizeRow(name, group)).join('');
       const families = group.filter(name => categories.get('family')?.includes(name)).map(name => article(name,
         `<div data-adg-family-sample style="font-family:var(${escape(name)})">Aa Bb 0123</div>${label(name)}`, ' data-adg-family')).join('');
       const remaining = group.filter(name => extras.includes(name)).map(name => article(name, label(name))).join('');

@@ -23,7 +23,7 @@ function materializedProjection(built, frame, theme, policy, reach = undefined) 
   reach ??= tokenReachability(documentWithoutTokens, built.tokenCss, theme);
   const replacement = reach.mode === 'full_sheet' ? built.tokenCss : canonicalBytes(reach.declarations);
   return { bytes: canonicalBytes({ document: frameDocument(frame, theme, built.cssBeforeTokens + replacement + built.cssAfterTokens),
-    structural: { parent: frame.parent ?? null, width: frame.width ?? null, height: frame.height ?? null }, policy }),
+    structural: { parent: frame.parent ?? null, width: frame.width ?? null, height: frame.height ?? null, expressive: frame.expressive }, policy }),
   tokenMode: reach.mode };
 }
 
@@ -48,7 +48,7 @@ export function entryProjection(built, policy) {
     const replacement = reach.mode === 'full_sheet' ? built.tokenCss : canonicalBytes(reach.declarations);
     if (!styles.has(replacement)) styles.set(replacement, (built.cssBeforeTokens + replacement + built.cssAfterTokens).replace(/<\/style/gi, '<\\/style'));
     return { css: styles.get(replacement), markup: frameDocument(frame, theme, ''),
-      metadata: canonicalBytes({ parent: frame.parent ?? null, width: frame.width ?? null, height: frame.height ?? null }),
+      metadata: canonicalBytes({ parent: frame.parent ?? null, width: frame.width ?? null, height: frame.height ?? null, expressive: frame.expressive }),
       policy: policyBytes, tokenMode: reach.mode,
       canonical: () => materializedProjection(built, frame, theme, policy, reach).bytes };
   };

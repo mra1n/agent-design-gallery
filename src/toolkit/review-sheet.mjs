@@ -5,6 +5,16 @@ import { browserTask, readyResources } from './browser.mjs';
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
 ));
+function previewPriority(entries, fallback) {
+  const required = entries.filter(entry => entry.expressive);
+  const eligible = [...new Set([...required, ...fallback.filter(Boolean)])];
+  return new Map(eligible.slice(0, Math.max(12, required.length)).map((entry, index) => [entry, index]));
+}
+
+function groupPreviews(group) {
+  return [...new Set([group.representative, ...group.outliers, ...group.frames.filter(entry => entry.expressive)])];
+}
+const momentLabel = entry => entry.expressive ? `<span>Signature moment · ${escapeHtml(entry.expressive)}</span>` : '';
 
 function reviewSheetHtml(review, theme, frameOrder = [], designDirs = { before: 'design', after: 'design' }) {
   const order = new Map(frameOrder.map((row, index) => [JSON.stringify([row.source, row.frame]), index]));
@@ -17,11 +27,11 @@ function reviewSheetHtml(review, theme, frameOrder = [], designDirs = { before: 
   const groups = review.groups.map(group => ({ ...group, outliers: group.outliers.filter(entry => entry !== group.representative) }));
   const representativeByFrame = new Map(groups.map(group => [group.representative, group]));
   const outliers = groups.flatMap(group => group.outliers);
-  const inherited = groups.flatMap(group => [group.representative, ...group.outliers]);
+  const inherited = groups.flatMap(groupPreviews);
   const [firstAdded, ...otherAdded] = added;
   const [firstDirect, ...otherDirect] = direct;
-  const priority = new Map([firstAdded, firstDirect, ...representativeByFrame.keys(), ...otherAdded, ...otherDirect,
-    ...outliers].filter(Boolean).slice(0, 12).map((entry, index) => [entry, index]));
+  const priority = previewPriority([...added, ...direct, ...inherited],
+    [firstAdded, firstDirect, ...representativeByFrame.keys(), ...otherAdded, ...otherDirect, ...outliers]);
   const name = (entry, dir) => {
     const source = dir && entry.source.startsWith(`${dir}/`) ? entry.source.slice(dir.length + 1) : entry.source;
     return `<code>${escapeHtml(source.replace(/\.[^./]+$/, ''))}#${escapeHtml(entry.frame)}</code>`;
@@ -41,7 +51,7 @@ function reviewSheetHtml(review, theme, frameOrder = [], designDirs = { before: 
     const group = representativeByFrame.get(entry);
     const role = group ? `Representative · ${group.frames.length} ${group.frames.length === 1 ? 'frame' : 'frames'}` :
       entry.change?.kind === 'inherited' ? 'Outlier' : '';
-    return `<article data-priority="${priority.get(entry)}"><div class="label">${name(entry, designDirs.after)}${role ? `<span>${role}</span>` : ''}</div><div class="images">${images}</div></article>`;
+    return `<article data-priority="${priority.get(entry)}"${entry.expressive ? ' data-expressive' : ''}><div class="label">${name(entry, designDirs.after)}${role ? `<span>${role}</span>` : ''}${momentLabel(entry)}</div><div class="images">${images}</div></article>`;
   };
   const section = (kind, label, entries, render, list = 'div') => entries.length ?
     `<section class="${kind}"><h2>${label}</h2><${list} class="cells">${entries.map(render).join('')}</${list}></section>` : '';
@@ -108,7 +118,7 @@ function commitSheetHtml(review, theme) {
     const moved = [...model.movePairs].sort((a, b) => compare(a.after, b.after));
     const groups = model.groups.map(group => ({ ...group, outliers: group.outliers.filter(entry => entry !== group.representative) }));
     const representativeByFrame = new Map(groups.map(group => [group.representative, group]));
-    const inherited = groups.flatMap(group => [group.representative, ...group.outliers]);
+    const inherited = groups.flatMap(groupPreviews);
     const changed = added.length + model.sections.changed.length + removed.length + moved.length > 0;
     return { commit, model, designDirs, added, direct, removed, moved, representativeByFrame, inherited, changed };
   });
@@ -120,7 +130,8 @@ function commitSheetHtml(review, theme) {
     ...items.flatMap(item => item.direct.slice(1).map(entry => ({ item, entry }))),
     ...items.flatMap(item => item.inherited.filter(entry => !item.representativeByFrame.has(entry)).map(entry => ({ item, entry }))),
   ];
-  const priority = new Map(orderedCards.slice(0, 12).map(({ entry }, index) => [entry, index]));
+  const orderedEntries = orderedCards.map(({ entry }) => entry);
+  const priority = previewPriority(orderedEntries, orderedEntries);
   const totalVisual = items.reduce((sum, item) => sum + item.added.length + item.model.sections.changed.length, 0);
   const more = Math.max(0, totalVisual - priority.size);
   const active = items.filter(item => item.changed || item.model.failures.length);
@@ -149,7 +160,7 @@ function commitSheetHtml(review, theme) {
     const group = item.representativeByFrame.get(entry);
     const role = group ? `Representative · ${group.frames.length} ${group.frames.length === 1 ? 'frame' : 'frames'}` :
       entry.change?.kind === 'inherited' ? 'Outlier' : '';
-    return `<article data-priority="${priority.get(entry)}"><div class="label">${name(entry, item.designDirs.after)}${role ? `<span>${role}</span>` : ''}</div><div class="images">${images}</div></article>`;
+    return `<article data-priority="${priority.get(entry)}"${entry.expressive ? ' data-expressive' : ''}><div class="label">${name(entry, item.designDirs.after)}${role ? `<span>${role}</span>` : ''}${momentLabel(entry)}</div><div class="images">${images}</div></article>`;
   };
   const section = (kind, label, entries, render, list = 'div') => entries.length ?
     `<section class="${kind}"><h3>${label}</h3><${list} class="cells">${entries.map(render).join('')}</${list}></section>` : '';
@@ -214,7 +225,7 @@ export async function renderReviewSheet(browser, review, theme, file, frameOrder
       await page.evaluate(() => {
         const footer = document.querySelector('footer');
         const listEntries = [...document.querySelectorAll('[data-list-entry]')].reverse();
-        const cells = [...document.querySelectorAll('[data-priority]')]
+        const cells = [...document.querySelectorAll('[data-priority]:not([data-expressive])')]
           .sort((a, b) => Number(b.dataset.priority) - Number(a.dataset.priority));
         let more = Number(footer.dataset.more);
         for (const entry of [...listEntries, ...cells]) {

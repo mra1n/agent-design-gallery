@@ -196,6 +196,7 @@ function cardHtml(card, role, theme, headingTag = 'h3') {
     <header class="card-head">
       <${headingTag} id="${id}-title">${originHtml(card.origin)}</${headingTag}>
       <div class="card-meta">${role ? `<span class="role-label">${role}</span>` : ''}
+        ${card.expressive ? `<span class="role-label">Signature moment · ${escape(card.expressive)}</span>` : ''}
         <button type="button" class="enlarge" data-enlarge="${added ? 'after' : 'compare'}" aria-label="${enlargeLabel}" title="${enlargeLabel}">${icons.expand}</button>
       </div>
     </header>
@@ -211,13 +212,14 @@ function cardHtml(card, role, theme, headingTag = 'h3') {
 
 function inheritedHtml(group, index, byKey, theme, headingTag = 'h3') {
   const representative = byKey.get(key(group.representative));
-  const omitted = group.frames.length - 1;
+  const cards = group.frames.map(frame => byKey.get(key(frame))).filter(Boolean);
+  const omitted = group.frames.length - cards.length;
   const causes = group.causes.length
     ? `<span class="cause-list" data-causes>${group.causes.map(cause => `<code>${escape(cause)}</code>`).join('')}</span><button type="button" class="cause-more" data-causes-more hidden aria-expanded="false"></button>`
     : 'Shared dependencies';
   return `<section class="inherited-group" data-group="${index}" aria-labelledby="group-${index}">
     <header class="group-head"><${headingTag} id="group-${index}">${causes}</${headingTag}><span>${countLabel(group.frames.length)}${omitted ? ` · ${omitted} omitted` : ''}</span></header>
-    ${representative ? `<div class="group-body">${cardHtml(representative, 'Representative', theme, headingTag)}</div>` : ''}
+    ${cards.length ? `<div class="group-body">${cards.map(card => cardHtml(card, card === representative ? 'Representative' : null, theme, headingTag)).join('')}</div>` : ''}
   </section>`;
 }
 

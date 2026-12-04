@@ -239,13 +239,15 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
     verdict: reasons.length ? 'changed' : pair.parent ? 'structural' : 'identical', reasons,
     note: { before: row.before?.note ?? null, after: row.after?.note ?? null },
     proposed: row.after?.proposed ?? row.before?.proposed ?? null,
+    ...(row.expressiveReview ? { expressive: row.after?.expressive ?? row.before?.expressive,
+      expressiveChanged: true } : {}),
     metadata: { before: row.before ? { locale: row.before.locale ?? null, proposed: row.before.proposed ?? null, fixture: row.before.fixture ?? null, capture: row.before.capture ?? null } : null,
       after: row.after ? { locale: row.after.locale ?? null, proposed: row.after.proposed ?? null, fixture: row.after.fixture ?? null, capture: row.after.capture ?? null } : null }, paths,
   };
   const pngSummary = reviewFormat === 'png';
   const omitDifference = pngSummary || ['embed', 'rows'].includes(reviewFormat) || Boolean(skipDifference);
   const shownInSummary = row.status === 'added' ||
-    (row.status !== 'removed' && (row.previousSource || comparison.verdict === 'changed'));
+    (row.status !== 'removed' && (row.previousSource || comparison.verdict === 'changed' || comparison.expressiveChanged));
   const embedCaptures = output || pngSummary;
   const recorded = reviewFormat !== 'rows' && !row.support && row.status !== 'moved' && (!pngSummary || shownInSummary);
   const difference = pair.differencePng && (directory || (recorded && !omitDifference && (comparison.verdict === 'changed' || row.previousSource)))
@@ -344,6 +346,9 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
     }
     if (built.prepareParts) await timed('buildMs', built.prepareParts);
     for (const row of [...built.frames, ...built.support]) row.change ??= reviewChange(row, inputs, built, session?.selection);
+    if (reviewFormat && reviewFormat !== 'rows') for (const row of built.frames) {
+      row.expressiveReview = Boolean(row.after && (row.after.expressive || row.before?.expressive));
+    }
     context = partContext(built, inputs, partScale, themes, clock);
     for (const warning of inputs.warnings) if (!warnings.includes(warning)) warnings.push(warning);
     data.summary.frames = built.frames.length;
@@ -410,7 +415,7 @@ export async function diff(config, args = [], options = {}, { launchBrowser = la
           } catch (error) { failure = error; throw error; }
           finally { if (pair && pair.page !== pooledPage) await cleanup(() => pair.page.close(), failure); }
         }
-        const moved = row.previousSource && compared.every(item => revisionReasons(item).length === 0);
+        const moved = row.previousSource && !row.expressiveReview && compared.every(item => revisionReasons(item).length === 0);
         if (moved) row.status = 'moved';
         const hidden = compared.filter(item => !themes.includes(item.theme)).flatMap(revisionReasons);
         const rows = await timed('writeMs', () => Promise.all(compared.filter(item => themes.includes(item.theme))

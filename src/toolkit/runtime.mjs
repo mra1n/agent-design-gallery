@@ -21,9 +21,9 @@ const designScopes = new AsyncLocalStorage(), fallbackArtwork = new Map();
 const artworkSources = () => designScopes.getStore()?.artwork ?? fallbackArtwork;
 export const withDesignScope = (study, work) => designScopes.run({ study, artwork: new Map() }, work);
 export function assertStaticElement(type, props) {
-  const tag = type.toLowerCase(), study = designScopes.getStore()?.study;
-  if (tag === 'script' || tag === 'style' && !study) throw Error(`Forbidden <${type}>; use tokens and utility classes`);
-  if (study) {
+  const tag = type.toLowerCase(), scope = designScopes.getStore();
+  if (tag === 'script' || tag === 'style' && !scope) throw Error(`Forbidden <${type}>; use tokens and utility classes`);
+  if (scope?.study || tag === 'style') {
     const event = Object.keys(props ?? {}).find(key => /^on/i.test(key) && props[key] != null && props[key] !== false);
     if (event) throw Error(`Forbidden attribute ${event}; use static markup and class`);
   }

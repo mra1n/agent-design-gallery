@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliError } from '../../cli-output.mjs';
-import { themeColorTokens } from '../tokens.mjs';
+import { expressiveThemeTokens, themeColorTokens } from '../tokens.mjs';
 
 const SUPPORTED_KIT_ENGINES = ['react'];
 const RESERVED_KIT_ENGINES = ['vue'];
@@ -232,7 +232,7 @@ function collectKitCssSources(entryFiles, rootDir) {
   return sources.join('\n');
 }
 
-function extractThemeBlocks(css) {
+function extractThemeBlocks(css, inlineOnly = false) {
   const blocks = [];
   const re = /@theme\b[^{;]*\{/g;
   for (let match = re.exec(css); match; match = re.exec(css)) {
@@ -244,7 +244,7 @@ function extractThemeBlocks(css) {
       else if (css[i] === '}') depth--;
       i++;
     }
-    if (depth === 0) blocks.push(css.slice(start, i - 1));
+    if (depth === 0 && (!inlineOnly || /\binline\b/.test(match[0]))) blocks.push(css.slice(start, i - 1));
     re.lastIndex = i;
   }
   return blocks;
@@ -259,14 +259,18 @@ export function kitThemeTokenFindings(config, tokens) {
   for (const body of extractThemeBlocks(combined)) {
     for (const match of body.matchAll(/(--color-[\w-]+)\s*:/g)) declared.add(match[1]);
   }
-  const missing = themeColorTokens(tokens).filter(({ themeVar }) => !declared.has(themeVar));
+  const inline = new Map(extractThemeBlocks(combined, true).flatMap(body =>
+    [...body.matchAll(/(--[\w-]+)\s*:\s*var\(\s*(--[\w-]+)\s*\)\s*(?=;|$)/g)].map(([,name,role]) => [name,role])));
+  const missingColors = themeColorTokens(tokens).filter(({ themeVar }) => !declared.has(themeVar));
+  const missingExpressive = expressiveThemeTokens(tokens).filter(({ token, themeVar }) => inline.get(themeVar) !== token);
+  const missing = [...missingColors, ...missingExpressive];
   if (!missing.length) return [];
   const preview = missing.slice(0, 8).map(({ token, themeVar }) => `${themeVar}: var(${token});`).join(' ');
   const suffix = missing.length > 8 ? ` (+${missing.length - 8} more)` : '';
   return [{
     code: 'KIT_THEME_UNMAPPED',
     source: config.kit.css[0],
-    message: `Missing Tailwind @theme inline color mappings (${missing.length}): ${preview}${suffix}`,
+    message: `Missing Tailwind @theme inline ${missingExpressive.length ? 'token' : 'color'} mappings (${missing.length}): ${preview}${suffix}`,
     line: null,
     column: null,
   }];

@@ -41,6 +41,8 @@ Token names state a role, such as `--radius-control` or `--line-reading`, never 
 
 Paint in design sources and in the implementation references tokens. Literal paint is allowed only for named artwork: illustrations, sprites, canvas geometry and brand marks. Record each literal as an exact exception (file, selector and property) with a reason that names the artwork. Interaction states such as hover, focus and selection are not artwork.
 
+Keep expressive roles in the same `design/tokens.css` that the implementation mirrors. Use one-line comments in `:root` to group the display family and scale, brand colors beyond accent, gradients, and pattern or texture image roles. Define dark overrides in the existing dark block. Use the existing motion tokens and patterns for motion personality. The [toolkit styling contract](design-toolkit.md#styling) shows the Tailwind mappings and offline image format.
+
 Normalize each literal or new value against the nearest existing token of the same kind:
 
 - A large difference gets its own role-named token.
@@ -254,7 +256,13 @@ Studies allow literal paint, `<style>`, arbitrary inline style properties, fract
 
 With default discovery, ADG adds `studies` only when a direct `design/studies/*.tsx` file exists. An empty directory, a README or nested helpers do not enable it. Explicit `sources` lists are preserved exactly: add `studies` to such a list when the first study exists, and remove it after the last study is deleted or converted. `adg init` does not create a study or an empty studies directory.
 
-Once a direction is chosen, update the brief's Decisions section, translate the direction into project tokens, the kit, and proposed production frames, and delete the studies. Apply the existing production rules to the translated assets.
+Once a direction is chosen, update the brief's Decisions section, translate the direction into expressive tokens and proposed production frames, and delete the studies. Keep routine screens on the kit.
+
+## Signature moments
+
+Choose two or three places where the direction needs a distinctive composition. Mark their production frames with `expressive="<moment>"` using a short kebab-case name. Share the name across frames that express the same moment. Set `proposed` on new or changed frames and use the review artifact and board comments to get human approval. Clear `proposed` when the implementation and bindings graduate. Keep the expressive marker for the moment's lifetime.
+
+An expressive frame can use fractional lengths, arbitrary inline style properties and a scoped `<style>` for composition. Paint, static markup, build, bounds, motion, implementation mappings, and compare requirements continue to apply. Use the kit elsewhere.
 
 ## Adopting an existing project
 

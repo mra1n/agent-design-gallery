@@ -45,6 +45,8 @@ export function buildReview(data, imagesById = new Map(), { label } = {}) {
         status: row.status,
         change: row.change,
         previousSource: row.previousSource,
+        expressive: row.expressive,
+        expressiveChanged: row.expressiveChanged,
         rows: new Map(),
       };
       grouped.set(key, entry);
@@ -71,12 +73,13 @@ export function buildReview(data, imagesById = new Map(), { label } = {}) {
     for (const [theme, value] of entry.rows) {
       if (!['light', 'dark'].includes(theme)) orderedThemes.push(value);
     }
+    const marker = entry.expressive ? { expressive: entry.expressive } : {};
     if (entry.status === 'added') {
-      sections.added.push({ source: entry.source, frame: entry.frame, status: 'added', themes: orderedThemes });
+      sections.added.push({ source: entry.source, frame: entry.frame, status: 'added', ...marker, themes: orderedThemes });
     } else if (entry.status === 'removed') {
       sections.removed.push({ source: entry.source, frame: entry.frame, status: 'removed', themes: orderedThemes });
-    } else if (entry.previousSource || orderedThemes.some(item => item.verdict === 'changed')) {
-      sections.changed.push({ source: entry.source, frame: entry.frame, status: 'changed', change: entry.change,
+    } else if (entry.expressiveChanged || entry.previousSource || orderedThemes.some(item => item.verdict === 'changed')) {
+      sections.changed.push({ source: entry.source, frame: entry.frame, status: 'changed', change: entry.change, ...marker,
         ...(entry.previousSource ? { previousSource: entry.previousSource } : {}), themes: orderedThemes });
     }
   }

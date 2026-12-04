@@ -1,26 +1,32 @@
 import { CliError } from '../cli-output.mjs';
+import { parse } from 'postcss';
 export function tokenLocations(css) {
-  const clean = css.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '));
-  const blocks = [...clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-  const maps = blocks.map(block => {
-    const start = block.index + block[0].indexOf('{') + 1;
-    return new Map([...block[2].matchAll(/(--[\w-]+)\s*:/g)].map(match => [match[1], clean.slice(0, start + match.index).split('\n').length]));
-  });
+  let maps = [];
+  try {
+    maps = parse(css).nodes.filter(node => node.type === 'rule').map(rule => new Map(rule.nodes
+      .filter(node => node.type === 'decl').map(node => [node.prop, node.source.start.line])));
+  } catch {}
   return { light: maps[0] ?? new Map(), dark: maps[1] ?? new Map() };
 }
 export function parseTokens(css) {
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const blocks = [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-  if (blocks.length !== 2 || source.replace(/[^{}]+\{[^{}]*\}/g, '').trim() ||
-      blocks[0][1].trim() !== ':root' || blocks[1][1].trim() !== ':root[data-theme="dark"]') {
+  let blocks;
+  try { blocks = parse(css).nodes.filter(node => node.type !== 'comment'); }
+  catch (error) { throw new CliError('TOKENS_INVALID', `tokens.css: ${error.reason ?? error.message}`); }
+  if (blocks.length !== 2 || blocks[0].selector !== ':root' || blocks[1].selector !== ':root[data-theme="dark"]') {
     throw new CliError('TOKENS_INVALID', 'tokens.css needs exactly :root and :root[data-theme="dark"] blocks; fix the token source');
   }
-  const maps = blocks.map(([, , body]) => {
+  const maps = blocks.map(block => {
     const map = new Map();
-    for (const line of body.split('\n').map(line => line.trim()).filter(Boolean)) {
-      const match = line.match(/^(--[\w-]+)\s*:\s*([^;]+);$/);
-      if (!match || map.has(match[1])) throw new CliError('TOKENS_INVALID', `Invalid token declaration ${line}; put each unique token on its own line`);
-      map.set(match[1], match[2].trim());
+    let previousLine;
+    const nodes = block.nodes.filter(node => node.type !== 'comment');
+    for (const [index, node] of nodes.entries()) {
+      const { line } = node.source.start;
+      if (node.type !== 'decl' || !/^--[\w-]+$/.test(node.prop) || !node.value.trim() || node.important ||
+          line === previousLine || node.source.end.line !== line || map.has(node.prop) ||
+          index === nodes.length - 1 && !block.raws.semicolon)
+        throw new CliError('TOKENS_INVALID', `Invalid token declaration on line ${line}; put each unique token on its own line`);
+      previousLine = line;
+      map.set(node.prop, node.value.trim());
     }
     return map;
   });
@@ -42,9 +48,31 @@ export function themeColorTokens(tokens) {
     isColorTokenValue(tokens, value) ? [{ token, themeVar: '--color-' + token.slice(2) }] : []
   ));
 }
+export function imageTokenKind(tokens, value) {
+  const seen = new Set();
+  for (let alias; (alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value));) {
+    if (seen.has(alias[1])) return null;
+    seen.add(alias[1]);
+    value = tokens.light.get(alias[1]) ?? '';
+  }
+  if (/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i.test(value)) return 'gradient';
+  if (/^(?:url|image-set)\(/i.test(value)) return 'pattern';
+  return null;
+}
+export function expressiveThemeTokens(tokens) {
+  return [...tokens.light].flatMap(([token, value]) => {
+    const family = /^--(?:family|font)-(display(?:-[\w-]+)?)$/.exec(token);
+    const size = /^--(?:font-size|text)-(display-[\w-]+)$/.exec(token);
+    const themeVar = imageTokenKind(tokens, value) ? '--background-image-' + token.slice(2)
+      : family ? '--font-' + family[1] : size ? '--text-' + size[1] : null;
+    return themeVar ? [{ token, themeVar }] : [];
+  });
+}
 export function themeCss(tokens, { mode = 'strict' } = {}) {
+  const expressive = new Map(expressiveThemeTokens(tokens).map(({ token, themeVar }) => [token, themeVar]));
   const declarations = [...tokens.light].flatMap(([key, value]) => {
-    const theme = isColorTokenValue(tokens, value) ? '--color-' + key.slice(2) : /^(--font-|--radius-|--shadow-)/.test(key) || (key.startsWith('--text-') && /^[-.\d]+(?:px|rem|em|ch)$/.test(value)) ? key : null;
+    const theme = isColorTokenValue(tokens, value) ? '--color-' + key.slice(2)
+      : expressive.get(key) ?? (/^(--font-|--radius-|--shadow-)/.test(key) || (key.startsWith('--text-') && /^[-.\d]+(?:px|rem|em|ch)$/.test(value)) ? key : null);
     return theme ? [`${theme}:var(${key});`] : [];
   });
   const directive = `@theme inline reference { ${declarations.join('\n')} }`;

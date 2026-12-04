@@ -43,6 +43,7 @@ function cardHtml(card, index, codex) {
       <h2 id="embed-frame-${index}">${origin.href
         ? `<a href="${escape(origin.href)}" target="_blank" rel="noopener">${title}</a>` : title}</h2>
       ${badge ? `<span class="badge">${badge}</span>` : ''}${commitBadge}
+      ${card.expressive ? `<span class="badge">Signature moment · ${escape(card.expressive)}</span>` : ''}
       <div class="card-actions">
         ${iconButton('maximize-2', 'Enlarge ' + origin.frame, 'data-enlarge', { codex })}
         ${codex ? iconButton('message-square-plus', 'Use this frame in Codex', 'data-handoff', { codex, hidden: true }) : ''}

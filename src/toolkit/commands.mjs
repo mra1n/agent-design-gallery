@@ -41,11 +41,49 @@ function frameOwnsPart(frame, source, part) {
 function proposedFrame(source, frame) {
   return frame.proposed ? { source, frame: frame.name, scope: frame.proposed } : null;
 }
-const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { tokenNames, kit, study }) {
+const studyFontBudget = 100 * 1024;
+function embeddedStudyFontBytes(frames) {
+  const fonts = new Set(frames.flatMap(frame => [...frame.html.matchAll(/data:font\/woff2;base64,([a-z0-9+/]+=*)/gi)].map(match => match[1])));
+  return [...fonts].reduce((size, font) => size + Buffer.from(font, 'base64').length, 0);
+}
+const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { tokenNames, tokenCss, kit, study, expressive }) {
   const frame = document.querySelector('[data-adg-frame]'), box = frame.getBoundingClientRect(), problems = new Map();
   const add = (code, message) => problems.set(message, {code, message, line:null, column:null});
   if (frame.children.length !== 1 || [...frame.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) add('FRAME_ROOT_INVALID', 'Frame needs exactly one root element');
-  const sample = document.createElement('i'); document.body.append(sample);
+  const cssParts = (value, separator) => {
+    const parts = [];
+    let start = 0, depth = 0, quote = '';
+    for (let i = 0; i < value.length; i++) {
+      const char = value[i];
+      if (char === '\\') { i++; continue; }
+      if (quote) { if (char === quote) quote = ''; continue; }
+      if (char === '"' || char === "'") quote = char;
+      else if (char === '(') depth++;
+      else if (char === ')') depth--;
+      else if (depth === 0 && separator.test(char)) {
+        if (value.slice(start, i).trim()) parts.push(value.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    if (value.slice(start).trim()) parts.push(value.slice(start).trim());
+    return parts;
+  };
+  const gradient = /^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
+  const colorFunctions = /(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^)]*\)|#[\da-f]{3,8}\b/gi;
+  let paletteDocument = document, paletteFrame;
+  if (expressive) {
+    paletteFrame = document.createElement('iframe');
+    paletteFrame.style.cssText = 'position:fixed!important;visibility:hidden!important;width:0!important;height:0!important;border:0!important';
+    document.body.append(paletteFrame);
+    paletteDocument = paletteFrame.contentDocument;
+    paletteDocument.documentElement.dataset.theme = document.documentElement.dataset.theme;
+    const sheet = paletteDocument.createElement('style');
+    sheet.textContent = tokenCss;
+    paletteDocument.head.append(sheet);
+  }
+  const sample = paletteDocument.createElement('i');
+  paletteDocument.body.append(sample);
+  const paletteStyle = el => paletteDocument.defaultView.getComputedStyle(el);
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const context = canvas.getContext('2d', { colorSpace: 'srgb', colorType: 'float16', willReadFrequently: true });
   context.globalCompositeOperation = 'copy';
@@ -59,13 +97,99 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { 
     }
     return normalized.get(value);
   };
-  const colors = [];
+  const colors = [], gradients = new Set(), colorValues = new Map();
   for (const name of tokenNames) {
-    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    if (CSS.supports('color', value)) { sample.style.color = value; colors.push(normalize(getComputedStyle(sample).color)); }
-    for (const color of value.match(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)|#[\da-f]{3,8}\b/gi) ?? []) { sample.style.color = color; colors.push(normalize(getComputedStyle(sample).color)); }
+    const value = paletteStyle(paletteDocument.documentElement).getPropertyValue(name).trim();
+    if (CSS.supports('color', value)) {
+      sample.style.color = value;
+      const computed = paletteStyle(sample).color;
+      colorValues.set(name, computed);
+      colors.push(normalize(computed));
+      continue;
+    }
+    if (CSS.supports('background-image', value)) {
+      sample.style.backgroundImage = value;
+      for (const image of cssParts(paletteStyle(sample).backgroundImage, /,/)) if (gradient.test(image)) gradients.add(image);
+      continue;
+    }
+    for (const color of value.match(colorFunctions) ?? []) {
+      sample.style.color = color;
+      colors.push(normalize(paletteStyle(sample).color));
+    }
   }
   sample.remove();
+  paletteFrame?.remove();
+  let mixes;
+  const tokenMixes = () => {
+    if (mixes) return mixes;
+    mixes = [];
+    const inspect = style => {
+      for (const property of Array.from(style)) {
+        const value = style.getPropertyValue(property).trim();
+        if (!/^color-mix\(/i.test(value) || !value.endsWith(')')) continue;
+        const parts = cssParts(value.slice(10, -1), /,/);
+        if (parts.length !== 3) continue;
+        const inputs = parts.slice(1).map(input => {
+          const match = /^(?:var\(\s*(--[\w-]+)\s*\)|(transparent))(\s+[\d.]+%)?$/i.exec(input);
+          if (!match) return null;
+          const color = match[1] ? colorValues.get(match[1]) : match[2];
+          return color ? color + (match[3] ?? '') : null;
+        });
+        if (!inputs.every(Boolean)) continue;
+        const resolved = `color-mix(${parts[0]}, ${inputs.join(', ')})`;
+        if (CSS.supports('color', resolved)) mixes.push(normalize(resolved));
+      }
+    };
+    const walk = rules => {
+      for (const rule of rules) {
+        if (rule.style) inspect(rule.style);
+        if (rule.cssRules) walk(rule.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      walk(rules);
+    }
+    for (const node of frame.querySelectorAll('[style]')) inspect(node.style);
+    return mixes;
+  };
+  const checkPaint = (value, isShadow = false, allowMix = true) => {
+    if (!value || value === 'none' || value.startsWith('url(')) return;
+    const paint = normalize(value), alpha = paint[3];
+    if (alpha === 0) return;
+    if (kit && isShadow && alpha < 1 && ((paint[0] <= 2 && paint[1] <= 2 && paint[2] <= 2) || (paint[0] >= 253 && paint[1] >= 253 && paint[2] >= 253))) return;
+    const matches = colors.some(color => alpha < 1
+      ? paint.slice(0, 3).every((channel, i) => Math.abs(channel - color[i]) <= 2)
+      : paint.every((channel, i) => channel === color[i]));
+    if (!matches && !(allowMix && tokenMixes().some(color => paint.every((channel, i) => channel === color[i]))))
+      add('TOKEN_COLOR_MISMATCH', `Color ${value} matches no token`);
+  };
+  const checkGradients = background => {
+    for (const layer of cssParts(background, /,/)) {
+      const image = cssParts(layer, /\s/)[0];
+      if (gradients.has(image)) continue;
+      if (/^(?:image-set|cross-fade)\(/i.test(image)) {
+        checkGradients(image.slice(image.indexOf('(') + 1, image.lastIndexOf(')')));
+        continue;
+      }
+      if (!gradient.test(image)) continue;
+      const end = image.lastIndexOf(')');
+      for (const stop of cssParts(image.slice(image.indexOf('(') + 1, end), /,/)) {
+        const color = cssParts(stop, /\s/)[0];
+        if (CSS.supports('color', color)) checkPaint(color, false, false);
+      }
+    }
+  };
+  const inspectPaint = (s, svgGeometry = false) => {
+    checkPaint(s.color);
+    checkPaint(s.backgroundColor);
+    for (const side of ['Top','Right','Bottom','Left']) if (parseFloat(s[`border${side}Width`]) > 0) checkPaint(s[`border${side}Color`]);
+    if (s.outlineStyle !== 'none') checkPaint(s.outlineColor);
+    if (svgGeometry) { checkPaint(s.fill); checkPaint(s.stroke); }
+    if (s.backgroundImage !== 'none') checkGradients(s.backgroundImage);
+    for (const value of (s.boxShadow+' '+s.textShadow).match(colorFunctions) ?? []) checkPaint(value, true);
+  };
   const outside = r => r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
   const styles = new Map(), bounds = new Map();
   const style = el => { if (!styles.has(el)) styles.set(el,getComputedStyle(el)); return styles.get(el); };
@@ -93,10 +217,10 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { 
   for (const el of [frame, ...frame.querySelectorAll('*')]) {
     const s = style(el), r = rectFor(el);
     const tag = el.tagName.toLowerCase();
-    if (tag === 'script' || tag === 'style' && !study) add('MARKUP_FORBIDDEN', `Forbidden <${tag}> in output`);
+    if (tag === 'script' || tag === 'style' && !study && !expressive) add('MARKUP_FORBIDDEN', `Forbidden <${tag}> in output`);
     for (const attr of el.attributes) if (/^on/i.test(attr.name) || attr.name === 'classname') add('MARKUP_FORBIDDEN', `Forbidden attribute ${attr.name} in output`);
     const isKitEl = kit && el.hasAttribute('data-adg-kit');
-    if (!study && !el.closest('[data-free]') && !isKitEl) {
+    if (!study && !expressive && !el.closest('[data-free]') && !isKitEl) {
       const authored = (el.getAttribute('class') ?? '') + ' ' + (el.getAttribute('style') ?? '');
       if ([...authored.matchAll(/(-?(?:\d*\.)?\d+)px\b/g)].some(m => !Number.isInteger(Number(m[1])))) add('FRACTIONAL_LENGTH', 'Fractional pixel length outside data-free');
       for (const [,property] of (el.getAttribute('style') ?? '').matchAll(/(?:^|;)\s*([-\w]+)\s*:/g)) if (!['width','height'].includes(property) && !property.startsWith('--')) add('STYLE_FORBIDDEN', `Style ${property} outside data-free; use layout classes`);
@@ -106,24 +230,12 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { 
     if (nonempty(visibleBox) && outside(visibleBox)) add('FRAME_OVERFLOW', 'Content overflows the frame');
     paint.addCover(el, intersect(visibleBox, box));
     if (!study && !el.closest('[data-brand]')) {
-      const paints = [s.color, s.backgroundColor];
-      for (const side of ['Top','Right','Bottom','Left']) if (parseFloat(s[`border${side}Width`]) > 0) paints.push(s[`border${side}Color`]);
-      if (s.outlineStyle !== 'none') paints.push(s.outlineColor);
-      if (el instanceof SVGElement && /^(path|rect|circle|ellipse|polygon|polyline|line|text)$/.test(el.localName)) paints.push(s.fill, s.stroke);
-      paints.push(...(s.backgroundImage.match(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)/g) ?? []));
-      const shadowPaints = (s.boxShadow+' '+s.textShadow).match(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)/g) ?? [];
-      const checkPaint = (value, isShadow) => {
-        if (!value || value === 'none' || value.startsWith('url(')) return;
-        const paint = normalize(value), alpha = paint[3];
-        if (alpha === 0) return;
-        if (kit && isShadow && alpha < 1 && ((paint[0] <= 2 && paint[1] <= 2 && paint[2] <= 2) || (paint[0] >= 253 && paint[1] >= 253 && paint[2] >= 253))) return;
-        const matches = colors.some(color => alpha < 1
-          ? paint.slice(0, 3).every((channel, i) => Math.abs(channel - color[i]) <= 2)
-          : paint.every((channel, i) => channel === color[i]));
-        if (!matches) add('TOKEN_COLOR_MISMATCH', `Color ${value} matches no token`);
-      };
-      for (const value of paints) checkPaint(value, false);
-      for (const value of shadowPaints) checkPaint(value, true);
+      inspectPaint(s, el instanceof SVGElement && /^(path|rect|circle|ellipse|polygon|polyline|line|text)$/.test(el.localName));
+      if (expressive) for (const pseudo of ['::before', '::after', '::marker']) {
+        const ps = getComputedStyle(el, pseudo);
+        if (ps.display !== 'none' && ps.visibility !== 'hidden' &&
+            (pseudo === '::marker' ? s.display === 'list-item' : !['none','normal'].includes(ps.content))) inspectPaint(ps);
+      }
     }
     for (const node of el.childNodes) {
       if (node.nodeType !== 3 || !node.textContent.trim()) continue;
@@ -331,6 +443,11 @@ export async function check(config, args = [], options = {}, log = console.log, 
         if (mapping.present && !architecture) builtSources.set(relative(config, file), mappingFacts(built));
         const designSource = relative({ root: config.design }, file);
         const study = isStudySource(designSource);
+        if (study) {
+          const bytes = embeddedStudyFontBytes(built.frames);
+          if (bytes > studyFontBudget) emit({ code: 'STUDY_FONT_BUDGET_EXCEEDED', source, warning: true,
+            message: `Embedded WOFF2 totals ${bytes} bytes; the study budget is ${studyFontBudget} bytes.` });
+        }
         graph[designSource] = { uses: built.imports };
         for (const frame of built.frames) for (const theme of session?.themes ?? ['light', 'dark']) {
           if (session && options.frame && frame.name !== options.frame) continue;
@@ -343,7 +460,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
           }
           if (session && !session.scheduled({ source: relative(config, file), frame: frame.name }, theme)) continue;
           const reusable = !architecture && built.proofInputs?.some(item => item.frame === frame.name && !item.reasons.length);
-          jobs.push({ file, frame, theme, architecture, reusable, study });
+          jobs.push({ file, frame, theme, architecture, reusable, study, tokenCss: frame.expressive ? built.tokenCss : undefined });
         }
       }
     } catch (error) { planningFailure = error; }
@@ -365,7 +482,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
           last.push(job);
         else groups.push([job]);
       }
-      const evaluate = async ({ frame, theme, architecture, study, publish }, worker, reuseDocument) => {
+      const evaluate = async ({ frame, theme, architecture, study, tokenCss, publish }, worker, reuseDocument) => {
         if (publish || !browser) return;
         const shared = typeof browser.newContext === 'function';
         if (shared) frameContext ??= browserTask(browser, () => browser.newContext());
@@ -374,7 +491,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
         if (shared) await loadAnalysisFrame(target, frame, theme, { reuseDocument });
         else await loadFrame(target, frame, theme);
         return browserTask(browser, () => target.evaluate(architecture ? arch.inspectArchLabels : inspectFrame,
-          architecture ? undefined : { tokenNames: study ? [] : tokenNames, kit: !!config.kit, study }));
+          architecture ? undefined : { tokenNames: study ? [] : tokenNames, tokenCss, kit: !!config.kit, study, expressive: Boolean(frame.expressive) }));
       };
       try {
         await runBrowserJobs(groups, concurrency, async (group, worker) => {
@@ -400,6 +517,14 @@ export async function check(config, args = [], options = {}, log = console.log, 
       } finally { await cleanup(async () => (await frameContext?.catch(() => null))?.close(), planningFailure ?? primary); }
     }
     if (planningFailure) throw planningFailure;
+    const moments = new Set([...(session?.views[1].built ?? allBuilt).values()].flatMap(built =>
+      built.frames.flatMap(frame => frame.expressive ? [frame.expressive] : [])));
+    const expressiveBudget = config.check?.expressiveBudget ?? 3;
+    if (moments.size > expressiveBudget) {
+      const message = `Project declares ${moments.size} expressive moments (budget ${expressiveBudget}): ${[...moments].sort().join(', ')}.`;
+      warnings.push({ code: 'EXPRESSIVE_BUDGET_EXCEEDED', message, next: [] });
+      if (!options.json) log(`WARNING ${message}`);
+    }
     for(const finding of cssFindings.values())emit(finding);
     let validatedMap = null;
     if (mapping.present) {

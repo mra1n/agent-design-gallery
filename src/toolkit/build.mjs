@@ -9,6 +9,7 @@ import { themeCss, parseTokens } from './tokens.mjs';
 import { motionPrimitives, motionTokenCss } from './motion-primitives.mjs';
 import { componentOwner, withDesignScope } from './runtime.mjs';
 import { decodeHTML } from 'entities';
+import { parseFragment } from 'parse5';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { frameDocument } from './frame-document.mjs';
 import { getKitAdapter } from './kit/index.mjs';
@@ -60,7 +61,7 @@ function trimTransforms() {
   while (sourceTransforms.size > 256 || transformBytes > transformLimit)
     forgetTransform(sourceTransforms.keys().next().value);
 }
-function validateFrame(frame) {
+function validateFrame(frame, study) {
   if (!frame?.frame || typeof frame.name !== 'string' || !frame.name.trim()) throw Error('Default export must return named Frames');
   for (const key of ['width', 'height']) if (frame[key] !== undefined && !(Number.isFinite(frame[key]) && frame[key] > 0)) throw Error(`Invalid Frame ${key}; use positive CSS pixels`);
   if (frame.locale !== undefined) {
@@ -68,6 +69,19 @@ function validateFrame(frame) {
     catch { throw Error('Invalid Frame locale; use a BCP 47 language tag.'); }
   }
   if (frame.proposed !== undefined && (typeof frame.proposed !== 'string' || !frame.proposed.trim())) throw Error('Invalid Frame proposed; use a nonempty review scope string');
+  if (frame.expressive !== undefined) {
+    if (study || typeof frame.expressive !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(frame.expressive))
+      throw Error('Invalid Frame expressive; use a short kebab-case moment name on a production Frame');
+  }
+  if (!study && !frame.expressive && /<style[\s/>]/i.test(frame.html)) {
+    const nodes = [parseFragment(frame.html)];
+    while (nodes.length) {
+      const node = nodes.pop();
+      if (node.tagName === 'style') throw Error('Forbidden <style>; use tokens and utility classes');
+      nodes.push(...(node.childNodes ?? []));
+      if (node.content) nodes.push(node.content);
+    }
+  }
   const parent = frame.parent;
   if (parent !== undefined) {
     if (!parent || typeof parent !== 'object' || Array.isArray(parent) ||
@@ -235,8 +249,9 @@ async function buildDesignSource(config, file, { write = true, allowLegacy = tru
         return items;
       })());
   const names = new Set();
+  const study = isStudySource(sourceName);
   for (const frame of frames) {
-    try { validateFrame(frame); if (names.has(frame.name)) throw Error(`Duplicate frame name ${frame.name}`); names.add(frame.name); }
+    try { validateFrame(frame, study); if (names.has(frame.name)) throw Error(`Duplicate frame name ${frame.name}`); names.add(frame.name); }
     catch(error) { throw Error(`${relative(config,file)}: ${frame?.name ?? '-'}: ${error.message}`); }
   }
   if (framesOnly) return { frames };

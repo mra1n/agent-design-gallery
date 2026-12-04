@@ -185,13 +185,29 @@ Style with Tailwind CSS v4 utility classes. The build compiles only the classes 
 | `--<name>` with a color value | `--color-<name>` | `bg-surface`, `text-text-secondary`, `border-border` |
 | `--text-<name>` with a length | `--text-<name>` (font size) | `text-body`, `text-meta` |
 | `--font-<name>` | `--font-<name>` | `font-ui`, `font-mono` |
+| `--family-display`, `--font-size-display-hero` | `--font-display`, `--text-display-hero` | `font-display`, `text-display-hero` |
+| `--<name>` with a gradient or image value | `--background-image-<name>` | `bg-hero-wash`, `bg-paper-grain` |
 | `--radius-<name>` | `--radius-<name>` | `rounded-panel` |
 | `--shadow-<name>` | `--shadow-<name>` | `shadow-md` |
 | any other token | the token itself | `h-(--control-height)` |
 
-Tailwind's default colors, font sizes, font families, radii and shadows are removed, so those classes resolve only to project tokens. Spacing keeps Tailwind's 4px scale, and arbitrary lengths such as `w-[480px]` or `mt-[19px]` are allowed. Use a `style` attribute only for computed geometry. Sources contain no `<style>` elements.
+Tailwind's default colors, font sizes, font families, radii and shadows are removed, so those classes resolve only to project tokens. Spacing keeps Tailwind's 4px scale, and arbitrary lengths such as `w-[480px]` or `mt-[19px]` are allowed. Use a `style` attribute only for computed geometry. [Signature moments](asset-rules.md#signature-moments) may use a scoped `<style>` and free-form geometry across their frame.
 
 Paint resolves through tokens. Opacity modifiers on token colors, such as `bg-warning/10`, are allowed. A literal color is allowed only inside an element with `data-brand`. The build defines both token blocks and the root's `data-theme` selects one, so every frame renders in both themes without extra frames. Text uses `font-ui` unless a class says otherwise.
+
+Put expressive roles in one-line `:root` comment groups such as `Display type`, `Brand palette`, `Gradients`, and `Patterns`. The Tokens board shows the display family at its scale and displays image swatches for both theme values. Use a self-contained `url("data:image/…")` for a pattern so it works in offline renders and reviews. Use distinct source roles for typography when mapping them in a runtime kit stylesheet.
+
+```css
+@theme inline {
+  --font-display: var(--family-display);
+  --text-display-hero: var(--font-size-display-hero);
+  --color-brand-ink: var(--brand-ink);
+  --background-image-hero-wash: var(--hero-wash);
+  --background-image-paper-grain: var(--paper-grain);
+}
+```
+
+For `kit.tokens: 'tailwind-kit'`, mirror these mappings in the kit stylesheet. A computed gradient passes when the active theme resolves a gradient token to that image or every stop matches the active palette. Direct scalar `color-mix()` expressions can combine registered color roles and transparency. Put a derived stop in a named color token or register the whole gradient. URL artwork renders as an image. Its encoded payload supplies no palette colors.
 
 Author each frame at rest. Under the [motion contract](#frame-transitions), the viewer plays timing between endpoints. Source-authored keyframes, active CSS transitions and pseudo-class state changes that play motion are check findings. Authored duration, delay and easing declarations, including utilities and shorthands, must reference project motion tokens even when dormant. Toolkit defaults and the definitions in `tokens.css` are outside this source lint. Static `check`, `render` and `compare` continue to observe settled frames with motion reduced.
 
@@ -220,13 +236,13 @@ A source describes structure, not coordinates. Write it the way the UI is built.
 2. Build 4–6 divergent studies. Record each study's position on the same named axes: typography voice, density, color temperature and contrast, shape language, and metaphor. Use the same 2–3 key frames, frame names, and real fixture content in every option so the comparison isolates art direction. Run `adg check --read-only --json` and capture the frames with `adg render --theme=both`.
 3. Give a fresh-context agent or subagent the brief and the rendered PNGs. Score each frame from 0 (absent) to 2 (clear) on each criterion and add the six scores: one focal point, hierarchy contrast between levels, spacing rhythm, a memorable signature element, fidelity to the three adjectives, and avoidance of anti-references. Ask for the top three changes, each tied to a frame and criterion. Usually revise twice at most, with a third round only when a decision still needs evidence.
 4. Generate the standalone review with `adg review --base=<rev> --max-frames=0 --json`. Give the human reviewer the comparison and the viewer board for pinned comments. Wait for their selection before translating a direction into production assets.
-5. Record the selection and rejected directions in Decisions. Translate the selected typography, palette, and other shared values into project tokens and the kit, then express the selected layouts as `proposed` production frames under the existing [Layout review](#layout-review) rules. Delete the studies as part of that translation. Use the normal production proposal approval and implementation workflow for the resulting frames.
+5. Record the selection and rejected directions in Decisions. Translate the selected typography, palette and effects into expressive tokens. Use two or three [signature moments](asset-rules.md#signature-moments) for distinctive compositions and keep routine screens on the kit under the existing [Layout review](#layout-review) rules. Mark new or changed frames `proposed`, delete the studies in the same change, and use the normal human approval and implementation workflow.
 
 ### Study styling
 
 Put a CSS string inside a `<style>` nested under the frame's single root. Scope rules to a unique study selector. Use `[data-theme="light"]` and `[data-theme="dark"]` as ancestors to set or override custom properties on that root. The values belong to the study and stay out of `design/tokens.css`.
 
-For a display font, place a licensed, subsetted WOFF2 and its license in `design/art/`, import the font with `?url`, and use the returned data URL in `@font-face`. Give the face a study-specific family name. Budget at most 100 KiB of WOFF2 files per study, before base64 encoding. This is an authoring budget. Render from the embedded data URL so previews work offline and resolve the same font every time.
+For a display font, place a licensed, subsetted WOFF2 and its license in `design/art/`, import the font with `?url`, and use the returned data URL in `@font-face`. Give the face a study-specific family name. Budget at most 100 KiB of embedded WOFF2 bytes per study before base64 encoding. Render from the embedded data URL so previews work offline and resolve the same font every time.
 
 ```tsx
 import { Frame } from 'adg';
@@ -584,9 +600,11 @@ The Float toolbar keeps Play explicit so ordinary specimen selection still inspe
 - a `<style>` element, script or event attribute in the output;
 - a fractional pixel length in a class or style outside `data-free`;
 - a `style` outside `data-free` that sets anything but width, height or custom properties;
-- missing Tailwind `@theme inline` `--color-*` declarations (`KIT_THEME_UNMAPPED`) in `kit.css` when `kit.tokens` is `'tailwind-kit'` and `kit.css` uses `@import "tailwindcss"` or `@theme`.
+- missing Tailwind `@theme inline` color, display type, or image token mappings (`KIT_THEME_UNMAPPED`) in `kit.css` when `kit.tokens` is `'tailwind-kit'` and `kit.css` uses `@import "tailwindcss"` or `@theme`.
 
 Frames in `studies/` skip token paint matching, the `<style>` finding, inline style property restrictions, and fractional pixel checks. The other frame checks still run in both themes. A discovered study without `design/direction.md` emits the non-blocking `DIRECTION_BRIEF_MISSING` warning.
+
+A study that embeds more than 100 KiB of distinct WOFF2 data emits `STUDY_FONT_BUDGET_EXCEEDED`. The checker counts decoded font bytes once per study. A production `expressive` frame skips the `<style>`, inline style and fractional-length restrictions. Its paint check includes generated pseudo-elements and resolves the allowed palette from project tokens. Its style rules are subject to the usual motion checks. A whole-project check warns with `EXPRESSIVE_BUDGET_EXCEEDED` above three distinct moment names. Set `check.expressiveBudget` to a non-negative integer to override that limit.
 
 Each problem is one line, `<path>: <frame>: <problem>`. Completed rule findings exit 1. Build or frame-execution failures exit 2; `--json` returns `complete: false` with the observed partial findings. A completed check uses `complete: true`, with `CHECK_FAILED` when findings remain.
 
@@ -1053,6 +1071,8 @@ the other theme. Exit 0 means `identical`/`structural`, exit 1 is completed `cha
 the consumer's normal approval process.
 
 ## Review handoff
+
+Review labels and always previews added or changed expressive frames, including inherited and marker-only changes. They take precedence over ordinary preview limits. `data.expressiveFrames` lists `source`, `frame`, `moment`, and `status` for human approval, with `commit` on commit reviews. Review the proposed frames and record approval through the regular board comments workflow. If the required previews exceed the Codex embed size limit, generate standalone HTML.
 
 Review and Recent Changes share one Chromium instance across frame observation, comparison, and
 PNG sheet rendering. Hybrid live previews default to 1× ordinary capture and reuse pages for eligible

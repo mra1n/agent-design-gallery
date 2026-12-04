@@ -65,6 +65,14 @@ function motionDeclarations(built, frame, skipKit) {
   if (variants.has(skipKit)) return variants.get(skipKit);
   const rules = utilities(built), found = [];
   function visit(node) {
+    if (frame.expressive && node.tagName === 'style') {
+      const sheet = parse(node.childNodes.map(child => child.value ?? '').join(''));
+      walk(sheet, { visit: 'Atrule', enter(rule) {
+        if (/^(?:-webkit-)?keyframes$/i.test(rule.name)) found.push(['animation-name', generate(rule.prelude), '<style>', false]);
+      } });
+      declarations(sheet, (_, prop, value) => found.push([prop, value, '<style>', false]));
+      return;
+    }
     const isKitNode = skipKit && node.attrs?.some(attr => attr.name === 'data-adg-kit');
     if (!isKitNode) for (const { name, value } of node.attrs ?? []) {
       if (name === 'class')
@@ -80,7 +88,7 @@ function motionDeclarations(built, frame, skipKit) {
 }
 
 export function sourceMotion(built, frame, tokens, theme, { skipKit = false } = {}) {
-  if (!/(?:animat|transition|duration|delay|ease|timing-function)/i.test(frame.html)) return [];
+  if (!/(?:animat|transition|duration|delay|ease|timing-function|keyframes)/i.test(frame.html)) return [];
   const messages = new Set();
   function check(prop, value, origin, utility = false) {
     const finding = (reason) => messages.add(origin + ' (' + prop + ': ' + value + '): ' + reason);

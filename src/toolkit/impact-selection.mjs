@@ -51,7 +51,9 @@ export async function withImpacted(config, args, options, command, work) {
         const renderRow = (row, theme) => assessments.get(impactRowKey(row, theme))?.disposition === 'render';
         const scheduled = (row, theme) => selected.has(impactRowKey(row, theme)) && (
           renderRow(row, theme) ||
-          (command === 'diff' && themes.length === 2 && themes.some(other => renderRow(row, other)))
+          (command === 'diff' && themes.length === 2 && themes.some(other => renderRow(row, other))) ||
+          (options.expressiveReview && row.after && (row.after.expressive || row.before?.expressive) &&
+            universe.some(other => renderRow(row, other)))
         );
         for (const row of chosen) for (const theme of themes) {
           if (row.status === 'removed') selection.coverage.deletedRows++;

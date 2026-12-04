@@ -51,7 +51,7 @@ function sourceLocator(config, viewer, afterConfig = config) {
 
 function observeUnchanged(session) {
   return (row, theme) => {
-    if (row.status !== 'matched' || row.previousSource || row.support || !row.source.endsWith('.tsx') ||
+    if (row.expressiveReview || row.status !== 'matched' || row.previousSource || row.support || !row.source.endsWith('.tsx') ||
         !session.scheduled(row, theme) || session.assessments.get(impactRowKey(row, theme))?.unassessedReasons?.length) return null;
     return async page => {
       await page.evaluate(installFramePrimitives);
@@ -76,16 +76,43 @@ const maxEmbedCards = 8;
 const defaultHtmlCards = 16;
 const codexEmbedByteLimit = 1_000_000;
 
+function previewCandidates(model) {
+  return [...model.sections.added,
+    ...model.sections.changed.filter(entry => entry.change?.kind !== 'inherited' || entry.expressive),
+    ...model.groups.map(group => group.representative).filter(entry => !entry.expressive)];
+}
+
+function expressiveFrames(model, commit) {
+  return [...model.sections.added, ...model.sections.changed].filter(entry => entry.expressive).map(entry => ({
+    source: entry.source, frame: entry.frame, moment: entry.expressive, status: entry.status, ...(commit ? { commit } : {}),
+  }));
+}
+
+function codexTrim(selected, render, withinLimit, isRequired) {
+  let entries = selected, output = render(entries);
+  while (!withinLimit(output)) {
+    const index = entries.findLastIndex(entry => !isRequired(entry));
+    if (index < 0) {
+      if (entries.length) throw new CliError('USAGE_INVALID', 'Required expressive previews exceed the Codex embed size limit; use --format=html.');
+      return null;
+    }
+    entries = entries.filter((_entry, position) => position !== index);
+    output = render(entries);
+  }
+  return output;
+}
+
 function selectEntries(model, comparisons, groups, limit, { outliers = true } = {}) {
   const byId = new Map([...model.sections.added, ...model.sections.changed].map(entry => [identity(entry), entry]));
   const selected = [], seen = new Set();
-  const push = entry => {
-    if (!entry || selected.length >= limit) return;
+  const push = (entry, mandatory = false) => {
+    if (!entry || !mandatory && selected.length >= limit) return;
     const key = identity(entry);
     if (seen.has(key)) return;
     seen.add(key);
     selected.push(entry);
   };
+  for (const entry of byId.values()) if (entry.expressive) push(entry, true);
   for (const entry of model.sections.added) if (comparisons.get(identity(entry))?.proposed) push(entry);
   for (const entry of model.sections.added) push(entry);
   for (const entry of model.sections.changed) if (entry.change?.kind !== 'inherited') push(entry);
@@ -100,11 +127,7 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
   const comparisons = new Map(data.comparisons.filter(row => row.theme === theme).map(row => [identity(row), row]));
   const allEntries = [...model.sections.added, ...model.sections.changed];
   const embed = format === 'embed';
-  const full = [
-    ...model.sections.added,
-    ...model.sections.changed.filter(entry => entry.change?.kind !== 'inherited'),
-    ...model.groups.map(group => group.representative),
-  ];
+  const full = previewCandidates(model);
   const selected = embed ? selectEntries(model, comparisons, data.review.groups, maxEmbedCards)
     : maxFrames && full.length > maxFrames
       ? selectEntries(model, comparisons, data.review.groups, maxFrames, { outliers: false }) : full;
@@ -122,7 +145,7 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
       const difference = !embed && !omitDifference && changed ? entry.themes.find(item => item.theme === theme)?.images.difference : null;
       return { index, source: entry.source, frame: entry.frame, status: entry.status, change: entry.change, origin: locate(entry),
         previousOrigin: entry.previousSource && locate(row.before), before, after, difference, differentPixels: row.pixels?.differentPixels,
-        proposed: row?.proposed ?? null, note: row?.note?.after ?? row?.note?.before ?? null };
+        proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null };
     });
     const report = { title: model.label, theme, base: model.base.sha, head: model.current.head, currentKind: model.current.kind, counts: model.counts, cards,
       omitted: allEntries.length - entries.length, unpreviewed,
@@ -132,24 +155,24 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
     return embed ? reviewEmbedDocument(report, assets(), target) : reviewDocument(report, assets());
   }
 
-  let document = render(selected);
-  if (target !== 'codex' || Buffer.byteLength(document) < codexEmbedByteLimit) return { document, unpreviewed: unpreviewed.length };
-  for (let count = selected.length; count > 0 && Buffer.byteLength(document) >= codexEmbedByteLimit; count--) {
-    document = render(selected.slice(0, count - 1));
-  }
-  return { unpreviewed: 0, document: Buffer.byteLength(document) < codexEmbedByteLimit ? document
-    : '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>' };
+  const document = target === 'codex'
+    ? codexTrim(selected, render, html => Buffer.byteLength(html) < codexEmbedByteLimit, entry => entry.expressive)
+    : render(selected);
+  return { document: document ?? '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>', unpreviewed: unpreviewed.length };
 }
 
 function selectCommitCandidates(runs, limit, { outliers = true } = {}) {
   const selected = [], seen = new Set();
-  const push = (commitIndex, entry) => {
-    if (!entry || (limit && selected.length >= limit)) return;
+  const push = (commitIndex, entry, mandatory = false) => {
+    if (!entry || (!mandatory && limit && selected.length >= limit)) return;
     const itemKey = `${commitIndex}:${identity(entry)}`;
     if (seen.has(itemKey)) return;
     seen.add(itemKey);
     selected.push({ commitIndex, entry });
   };
+  for (const [commitIndex, run] of runs.entries()) {
+    for (const entry of run.full) if (entry.expressive) push(commitIndex, entry, true);
+  }
   for (const [commitIndex, run] of runs.entries()) {
     for (const entry of run.model.sections.added) if (run.comparisons.get(identity(entry))?.proposed) push(commitIndex, entry);
   }
@@ -174,11 +197,7 @@ function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format
   const runs = commitRuns.map(run => {
     const locate = sourceLocator(config, viewer, run.afterConfig);
     const comparisons = new Map(run.data.comparisons.filter(row => row.theme === theme).map(row => [identity(row), row]));
-    const full = [
-      ...run.model.sections.added,
-      ...run.model.sections.changed.filter(entry => entry.change?.kind !== 'inherited'),
-      ...run.model.groups.map(group => group.representative),
-    ];
+    const full = previewCandidates(run.model);
     return { ...run, locate, comparisons, full };
   });
   const totalEntries = runs.reduce((sum, run) => sum + run.model.sections.added.length + run.model.sections.changed.length, 0);
@@ -206,7 +225,7 @@ function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format
         index: cards.length, source: entry.source, frame: entry.frame, status: entry.status, change: entry.change,
         origin: run.locate(entry), previousOrigin: entry.previousSource && run.locate(row.before),
         before, after, difference, differentPixels: row.pixels?.differentPixels,
-        proposed: row?.proposed ?? null, note: row?.note?.after ?? row?.note?.before ?? null,
+        proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null,
         commit: run.commit,
       };
       cards.push(card);
@@ -250,13 +269,9 @@ function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format
     };
   }
 
-  let output = render(selected);
-  if (target !== 'codex' || Buffer.byteLength(output.document) < codexEmbedByteLimit) return output;
-  for (let count = selected.length; count > 0 && Buffer.byteLength(output.document) >= codexEmbedByteLimit; count--) {
-    output = render(selected.slice(0, count - 1));
-  }
-  return { unpreviewed: 0, document: Buffer.byteLength(output.document) < codexEmbedByteLimit ? output.document
-    : '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>' };
+  if (target !== 'codex') return render(selected);
+  return codexTrim(selected, render, output => Buffer.byteLength(output.document) < codexEmbedByteLimit, item => item.entry.expressive)
+    ?? { unpreviewed: 0, document: '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>' };
 }
 
 function sumCounts(list) {
@@ -293,7 +308,7 @@ function dedupeCaptureExemptions(list) {
 
 async function evaluateComparison(config, { base, head, theme, stateDirectory, format, omitDifference, livePreview, scale, exact, sharedBrowser }) {
   const options = {
-    base, ...(head ? { head } : {}), theme, impacted: true, json: true, 'state-dir': stateDirectory,
+    base, ...(head ? { head } : {}), theme, impacted: true, expressiveReview: true, json: true, 'state-dir': stateDirectory,
     scale: scale ?? (livePreview ? 1 : 2), partScale: scale ?? 2, confirmRounding: livePreview && scale === undefined,
   };
   let model, built, baseConfig, afterConfig;
@@ -421,7 +436,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
       path: destination, ...(localUrl ? { localUrl } : {}), format, ...(target ? { target } : {}),
       base: single ? { rev: `${single.rev}^1`, sha: single.parent } : null,
       current: single ? { kind: 'revision', head: single.sha } : { kind: 'commits', head: null },
-      theme, counts, commits,
+      theme, counts, commits, expressiveFrames: runs.flatMap(run => expressiveFrames(run.model, run.commit.sha)),
       mode: values.exact ? 'exact' : 'hybrid',
       structureMatches: runs.reduce((sum, run) => sum + (run.data.structureMatches ?? 0), 0),
       pixelComparisons: runs.reduce((sum, run) => sum + run.data.summary.comparisons, 0),
@@ -438,6 +453,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
       const changedCommits = runs.filter(run => run.changed).length;
       log(`${destination}\n${changedCommits}/${runs.length} ${runs.length === 1 ? 'commit' : 'commits'} with design changes: ${result.counts.added} added, ${result.counts.changed} changed, ${result.counts.removed} removed, ${result.counts.moved} moved.`);
       if (result.captureExemptions) log(`Capture exemptions: ${result.captureExemptions.length}.`);
+      if (result.expressiveFrames.length) log(`Signature moments for human approval: ${result.expressiveFrames.length} frames.`);
     }
     if (!result.complete) throw new CliError('SOURCE_BUILD_FAILED', 'Review contains source build failures.', { data: result, warnings });
     return { data: result, warnings };
@@ -464,6 +480,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
     await rm(temporary, { force: true });
   }
   const result = { path: destination, ...(localUrl ? { localUrl } : {}), format, ...(target ? { target } : {}), base: model.base, current: model.current, theme, counts: model.counts, groups: data.review.groups,
+    expressiveFrames: expressiveFrames(model),
     mode: values.exact ? 'exact' : 'hybrid', structureMatches: data.structureMatches ?? 0, pixelComparisons: data.summary.comparisons,
     complete: model.complete, failures: model.failures, bytes, timings: { ...data.impact?.timings, workMs: data.timings?.workMs }, ...(unpreviewed !== null ? { unpreviewed } : {}), generationMs: performance.now() - started };
   if (model.captureExemptions?.length) {
@@ -473,6 +490,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
   if (!values.json) {
     log(`${destination}\n${result.counts.added} added, ${result.counts.changed} changed, ${result.counts.removed} removed, ${result.counts.moved} moved.`);
     if (result.captureExemptions) log(`Capture exemptions: ${result.captureExemptions.length}.`);
+    if (result.expressiveFrames.length) log(`Signature moments for human approval: ${result.expressiveFrames.length} frames.`);
   }
   if (!result.complete) throw new CliError('SOURCE_BUILD_FAILED', 'Review contains source build failures.', { data: result, warnings });
   return { data: result, warnings };
