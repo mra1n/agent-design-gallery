@@ -199,7 +199,9 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
     if (!frame || !size) throw Error(`Missing ${side} source for ${ref.source}#${ref.frame}`);
     const fragment = parseFragment(frame.html);
     const artLinks = [];
+    let authoredStyle = false;
     walk(fragment, (node, parent) => {
+      if (node.tagName === 'style') authoredStyle = true;
       const art = embeddedStylesheet(node);
       if (!art) return;
       const media = node.attrs.find(attr => attr.name === 'media')?.value?.trim() || null;
@@ -207,7 +209,7 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
     });
     const index = pending.length;
     const descriptor = { template: index, style: 0, width: size.width, height: size.height };
-    pending.push({ index, descriptor, fragment, frame, source, artLinks });
+    pending.push({ index, descriptor, fragment, frame, source, artLinks, authoredStyle });
     return descriptor;
   }
 
@@ -238,12 +240,12 @@ export function compileSpecimens({ built, theme, inlineArt = false }) {
     );
 
     for (const record of pending) {
-      const { index, descriptor, fragment, frame, source, artLinks } = record;
+      const { descriptor, fragment, source, artLinks, authoredStyle } = record;
       const hasConflict = artLinks.some(link =>
         link.parsed.unparseable ||
         (link.media && link.parsed.fontFaces.size > 0) ||
         [...link.parsed.fontFaces.keys()].some(family => !family || conflictingFamilies.has(family)));
-      const framed = Boolean(inlineArt && hasConflict);
+      const framed = inlineArt && (hasConflict || authoredStyle);
 
       if (framed) {
         for (const link of artLinks) {

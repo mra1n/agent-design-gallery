@@ -20,6 +20,7 @@ export function archFiles(directory) {
     entry.isDirectory() ? archFiles(path.join(directory,entry.name)) : entry.isFile() && entry.name.endsWith('.mmd') ? [path.join(directory,entry.name)] : []).sort();
 }
 const defaultSources = ['components', 'modules', 'surfaces'];
+export const isStudySource = name => name.startsWith('studies/');
 export function sourceDirectories(config = {}) {
   const studies = config.sources === undefined && config.design && existsSync(path.join(config.design, 'studies')) &&
     readdirSync(path.join(config.design, 'studies'), {withFileTypes:true}).some(entry => entry.isFile() && isSourcePath(`studies/${entry.name}`, ['studies']));

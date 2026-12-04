@@ -246,11 +246,15 @@ parent declaration is inactive and exact ordinary-frame comparison applies.
 
 ## Studies
 
-Temporary direction explorations live in `design/studies/` and are exempt from the production asset rules in this document. The toolkit's TSX/build and frame checks still apply; studies are excluded from the import-direction lint.
+Start direction-setting work with the project's persistent `design/direction.md` brief. Keep the audience and context, three adjectives, one visual concept or metaphor, 3–5 reference links with one takeaway each, anti-references, 2–3 signature moves, and a short current Decisions section with chosen and rejected directions and their reasons. Keep reference images outside Git and put local screenshots in the task's runs directory.
+
+Use `design/studies/` for 4–6 divergent options. Give every study a distinct position on typography voice, density, color temperature and contrast, shape language, and metaphor. Render the same 2–3 key frames from the same real fixture content. Follow the toolkit's [direction exploration workflow](design-toolkit.md#direction-exploration) for independent PNG critique, revision, and human selection through `adg review` and board comments.
+
+Studies allow literal paint, `<style>`, arbitrary inline style properties, fractional pixel lengths, and scoped light and dark custom properties. Scripts and event attributes remain forbidden. Build, render, single-root, duplicate-name, and text and frame overflow checks still apply. Studies are excluded from the import-direction lint. The toolkit describes [study styling and offline fonts](design-toolkit.md#study-styling).
 
 With default discovery, ADG adds `studies` only when a direct `design/studies/*.tsx` file exists. An empty directory, a README or nested helpers do not enable it. Explicit `sources` lists are preserved exactly: add `studies` to such a list when the first study exists, and remove it after the last study is deleted or converted. `adg init` does not create a study or an empty studies directory.
 
-Once a direction is chosen, delete the study or turn it into real assets under the production rules. Studies do not become a permanent alternative library.
+Once a direction is chosen, update the brief's Decisions section, translate the direction into project tokens, the kit, and proposed production frames, and delete the studies. Apply the existing production rules to the translated assets.
 
 ## Adopting an existing project
 

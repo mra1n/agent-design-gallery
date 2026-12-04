@@ -1,5 +1,5 @@
 import { labelResolver } from './motion-label.mjs';
-import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { availableParallelism } from 'node:os';
 import { motionSummary, motionRows, readMotion, unownedMotionSidecars } from './motion.mjs';
@@ -10,7 +10,7 @@ import { motionEvaluator } from './motion-check.mjs';
 import { sourceMotion } from './motion-css.mjs';
 import { openProjectIndex } from './project-index.mjs';
 import { buildSource } from './build.mjs';
-import { selectSources, relative, loadTokens, sourceDirectories, archFiles, featureFolderProblems, readGroups, listSources } from './project.mjs';
+import { selectSources, relative, loadTokens, sourceDirectories, archFiles, featureFolderProblems, readGroups, listSources, isStudySource } from './project.mjs';
 import { importDirectionViolations, singleConsumerComponents, chapterWarnings } from './asset-rules.mjs';
 import { launch, loadFrame, loadAnalysisFrame, browserTask, runBrowserJobs } from './browser.mjs';
 import { CliError, classifyError } from '../cli-output.mjs';
@@ -41,8 +41,7 @@ function frameOwnsPart(frame, source, part) {
 function proposedFrame(source, frame) {
   return frame.proposed ? { source, frame: frame.name, scope: frame.proposed } : null;
 }
-const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, input) {
-  const { tokenNames = [], kit = false } = Array.isArray(input) ? { tokenNames: input, kit: false } : (input ?? {});
+const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, { tokenNames, kit, study }) {
   const frame = document.querySelector('[data-adg-frame]'), box = frame.getBoundingClientRect(), problems = new Map();
   const add = (code, message) => problems.set(message, {code, message, line:null, column:null});
   if (frame.children.length !== 1 || [...frame.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) add('FRAME_ROOT_INVALID', 'Frame needs exactly one root element');
@@ -93,10 +92,11 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
   const lines = [];
   for (const el of [frame, ...frame.querySelectorAll('*')]) {
     const s = style(el), r = rectFor(el);
-    if (['STYLE','SCRIPT'].includes(el.tagName.toUpperCase())) add('MARKUP_FORBIDDEN', `Forbidden <${el.tagName.toLowerCase()}> in output`);
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' && !study) add('MARKUP_FORBIDDEN', `Forbidden <${tag}> in output`);
     for (const attr of el.attributes) if (/^on/i.test(attr.name) || attr.name === 'classname') add('MARKUP_FORBIDDEN', `Forbidden attribute ${attr.name} in output`);
     const isKitEl = kit && el.hasAttribute('data-adg-kit');
-    if (!el.closest('[data-free]') && !isKitEl) {
+    if (!study && !el.closest('[data-free]') && !isKitEl) {
       const authored = (el.getAttribute('class') ?? '') + ' ' + (el.getAttribute('style') ?? '');
       if ([...authored.matchAll(/(-?(?:\d*\.)?\d+)px\b/g)].some(m => !Number.isInteger(Number(m[1])))) add('FRACTIONAL_LENGTH', 'Fractional pixel length outside data-free');
       for (const [,property] of (el.getAttribute('style') ?? '').matchAll(/(?:^|;)\s*([-\w]+)\s*:/g)) if (!['width','height'].includes(property) && !property.startsWith('--')) add('STYLE_FORBIDDEN', `Style ${property} outside data-free; use layout classes`);
@@ -105,7 +105,7 @@ const inspectFrame = withPaintOcclusion(function inspectFrame(paintOcclusion, in
     const visibleBox=clipped(r,el.parentElement);
     if (nonempty(visibleBox) && outside(visibleBox)) add('FRAME_OVERFLOW', 'Content overflows the frame');
     paint.addCover(el, intersect(visibleBox, box));
-    if (!el.closest('[data-brand]')) {
+    if (!study && !el.closest('[data-brand]')) {
       const paints = [s.color, s.backgroundColor];
       for (const side of ['Top','Right','Bottom','Left']) if (parseFloat(s[`border${side}Width`]) > 0) paints.push(s[`border${side}Color`]);
       if (s.outlineStyle !== 'none') paints.push(s.outlineColor);
@@ -237,6 +237,9 @@ export async function check(config, args = [], options = {}, log = console.log, 
     const chapterSources = listSources(config.design, directories);
     const chapterFiles = chapterSources.map(file => relative({root:config.design}, file));
     const chapters = chapterWarnings(chapterFiles, readGroups(config.design, directories), directories);
+    const brief = path.join(config.design, 'direction.md');
+    if (chapterFiles.some(isStudySource) && !statSync(brief, { throwIfNoEntry: false })?.isFile())
+      chapters.push({ code: 'DIRECTION_BRIEF_MISSING', message: `${relative(config, brief)}: Write an art-direction brief before exploring studies.`, next: [] });
     warnings.push(...chapters);
     if (!options.json) for (const warning of chapters) log(`WARNING ${warning.message}`);
     const mapping = await loadImplementationMap(config);
@@ -326,7 +329,9 @@ export async function check(config, args = [], options = {}, log = console.log, 
           }
         }
         if (mapping.present && !architecture) builtSources.set(relative(config, file), mappingFacts(built));
-        graph[path.relative(config.design, file).split(path.sep).join('/')] = { uses: built.imports };
+        const designSource = relative({ root: config.design }, file);
+        const study = isStudySource(designSource);
+        graph[designSource] = { uses: built.imports };
         for (const frame of built.frames) for (const theme of session?.themes ?? ['light', 'dark']) {
           if (session && options.frame && frame.name !== options.frame) continue;
           const lintMotion = !session || session.assessments.get(JSON.stringify([relative(config,file),frame.name,theme]))?.candidate ||
@@ -338,14 +343,13 @@ export async function check(config, args = [], options = {}, log = console.log, 
           }
           if (session && !session.scheduled({ source: relative(config, file), frame: frame.name }, theme)) continue;
           const reusable = !architecture && built.proofInputs?.some(item => item.frame === frame.name && !item.reasons.length);
-          jobs.push({ file, frame, theme, architecture, reusable });
+          jobs.push({ file, frame, theme, architecture, reusable, study });
         }
       }
     } catch (error) { planningFailure = error; }
 
     if (jobs.length) {
       const tokenNames = tokens ? [...tokens.light.keys()] : [];
-      const tokenInput = config.kit ? { tokenNames, kit: true } : tokenNames;
       const pages = [];
       const needsBrowser = jobs.some(job => !job.publish);
       let frameContext;
@@ -361,7 +365,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
           last.push(job);
         else groups.push([job]);
       }
-      const evaluate = async ({ frame, theme, architecture, publish }, worker, reuseDocument) => {
+      const evaluate = async ({ frame, theme, architecture, study, publish }, worker, reuseDocument) => {
         if (publish || !browser) return;
         const shared = typeof browser.newContext === 'function';
         if (shared) frameContext ??= browserTask(browser, () => browser.newContext());
@@ -370,7 +374,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
         if (shared) await loadAnalysisFrame(target, frame, theme, { reuseDocument });
         else await loadFrame(target, frame, theme);
         return browserTask(browser, () => target.evaluate(architecture ? arch.inspectArchLabels : inspectFrame,
-          architecture ? undefined : tokenInput));
+          architecture ? undefined : { tokenNames: study ? [] : tokenNames, kit: !!config.kit, study }));
       };
       try {
         await runBrowserJobs(groups, concurrency, async (group, worker) => {

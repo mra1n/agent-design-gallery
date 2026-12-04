@@ -1,6 +1,7 @@
 import { icons } from 'lucide';
 import {
   artworkSource,
+  assertStaticElement,
   componentOwner,
   recordFrameOrigin,
   registerArtwork,
@@ -144,9 +145,7 @@ export function createDesignJsxRuntime(React, realJsxRuntime) {
     try {
       validateKey(key);
       if (typeof type === 'string') {
-        if (['script', 'style'].includes(type.toLowerCase())) {
-          throw Error(`Forbidden <${type}>; use tokens and utility classes`);
-        }
+        assertStaticElement(type, props);
         let nextProps = props;
         if (props && typeof props === 'object') {
           let copied = null;

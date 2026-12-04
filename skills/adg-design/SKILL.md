@@ -25,10 +25,11 @@ Reference contracts (read specific sections on demand rather than guessing schem
 
 Pick the route matching the user's request:
 
-1. **Route 1 — Targeted design / redesign (Design-first):** the user asks to design a specific feature, component, dialog, or state, compare visual options, or change visual direction before touching app code.
-2. **Route 2 — Apply approved design to real code (Design → Code):** the user approved proposed frames or a direction study and wants the real UI implemented.
+1. **Route 1 — Targeted design / redesign (Design-first):** the user asks to design a specific feature, component, dialog, or state within the current art direction.
+2. **Route 2 — Apply approved design to real code (Design → Code):** the user approved proposed production frames and wants the real UI implemented.
 3. **Route 3 — Everyday UI change (Code-first):** a routine layout, copy, or behavior edit that preserves the current visual direction and shared patterns.
 4. **Route 4 — Board comments:** the user left comments in the ADG viewer and wants them addressed.
+5. **Route 5 — Direction exploration (Design-first):** the user wants to choose or change the project's art direction.
 
 Record the starting Git revision before editing so scoped checks and reviews stay exact:
 
@@ -55,7 +56,6 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    ```
 
 2. **Author the proposal in the right place:**
-   - **Comparing 2–3 visual directions:** write temporary explorations in `design/studies/<topic>.tsx` (exempt from production layer rules; delete or convert once a direction is chosen).
    - **Proposing a concrete component/module/surface change:** edit or add the owning file under `design/components/`, `design/modules/`, or `design/surfaces/` following `docs/asset-rules.md#layers-and-placement`, and mark every new or redesigned frame with `proposed="<scope>"` (a short kebab-case review scope name).
    - Extend existing parts through props with unchanged defaults instead of duplicating markup or inventing surface-local controls.
    - If proposing an interaction transition, add a `*.motion.json` edge with the same `proposed` scope (`docs/design-toolkit.md#frame-transitions`).
@@ -164,6 +164,14 @@ For routine changes that do not alter the visual direction:
    adg comments reply <n> --author=<agent-name> --message="<summary>" --json
    adg comments resolve <n> --author=<agent-name> --message="<summary>" --json
    ```
+
+## Route 5: Explore and select an art direction
+
+1. **Write the brief first.** Keep `design/direction.md` project-owned and current. Include audience and context, three adjectives, one visual concept or metaphor, 3–5 reference links with a takeaway for each, anti-references, 2–3 signature moves, and a short Decisions section with chosen and rejected directions and reasons. Replace stale decisions. Keep third-party reference images out of Git and store local screenshots in the task's runs directory.
+2. **Make 4–6 divergent studies.** Assign each a distinct position on typography voice, density, color temperature and contrast, shape language, and metaphor. Keep the same 2–3 named key frames and real fixture content across every study. Follow `docs/design-toolkit.md#study-styling` for scoped theme overrides and offline display fonts. Run `adg check --read-only --json` and `adg render --theme=both` for the studies.
+3. **Get independent critique.** Give a fresh-context agent or subagent the brief and the rendered PNGs. Ask for additive scores per frame (0–2 each) for one focal point, hierarchy contrast between levels, spacing rhythm, a memorable signature element, fidelity to the adjectives, and avoidance of anti-references. Ask for the top three changes, tied to frames and criteria. Use at most two revision rounds by default and a third only when the decision needs more evidence.
+4. **Get human selection.** Share standalone `adg review --base="$base" --max-frames=0 --json` HTML and the viewer board for pinned comments. Wait for the selection and record the reasons in Decisions.
+5. **Translate the selection.** Put shared values into project tokens and the kit. Create `proposed` production frames using Route 1 and delete the studies in the same change. Follow `docs/design-toolkit.md#layout-review` for those frames and get their approval before Route 2.
 
 ## Guardrails
 

@@ -46,6 +46,7 @@ and service migration details.
 - `design/surfaces/<name>.tsx` holds a panel, dialog, page or screen laid out from modules and components. It does not import another surface. Its default export returns its declared forms as frames.
 - `design/art/` holds SVG illustrations and brand artwork that sources import.
 - `design/fixtures/` holds representative content and state data. `design/studies/` holds temporary direction explorations only while they are active.
+- `design/direction.md` records the project's current [art direction](#direction-exploration).
 - `design/implementation.json` optionally maps implementation files/symbols to design parts and frames; see [implementation mappings](#implementation-mappings).
 - `design/gallery.json` optionally arranges sources into viewer chapters. Group titles name the boards, and listed sources become sections in order. A mixed-layer group creates a same-titled chapter on each layer page. Ungrouped component and module sources form directory chapters. Surface groups gather their separate frames into consecutive source rows.
 - `design/tsconfig.json` lets editors resolve the toolkit's types. `adg init` writes it; authoring commands refresh the ignored `design/.adg/` declarations it points to.
@@ -175,6 +176,8 @@ exemptions and their reasons, including for metadata-only changes.
 
 ## Styling
 
+Production sources follow the rules below. For temporary explorations, see [Study styling](#study-styling).
+
 Style with Tailwind CSS v4 utility classes. The build compiles only the classes the sources use, against a theme generated from `design/tokens.css`:
 
 | Token | Theme variable | Example classes |
@@ -210,6 +213,39 @@ A source describes structure, not coordinates. Write it the way the UI is built.
 - Themes come from tokens. Every source renders in both themes without extra frames.
 - Each source shows one representative language.
 - Frames show what the implementation renders. Explanatory diagrams belong in `arch/`; explorations belong in `studies/`.
+
+## Direction exploration
+
+1. Write the project-owned `design/direction.md` before drawing. Describe the audience and context, three adjectives, and one visual concept or metaphor. Include 3–5 linked references with one line each on what to take from them, anti-references, and 2–3 signature moves. Keep a short Decisions section with chosen and rejected directions and their reasons, replacing stale decisions as the direction evolves. Keep third-party reference images out of Git and local screenshots in the task's runs directory.
+2. Build 4–6 divergent studies. Record each study's position on the same named axes: typography voice, density, color temperature and contrast, shape language, and metaphor. Use the same 2–3 key frames, frame names, and real fixture content in every option so the comparison isolates art direction. Run `adg check --read-only --json` and capture the frames with `adg render --theme=both`.
+3. Give a fresh-context agent or subagent the brief and the rendered PNGs. Score each frame from 0 (absent) to 2 (clear) on each criterion and add the six scores: one focal point, hierarchy contrast between levels, spacing rhythm, a memorable signature element, fidelity to the three adjectives, and avoidance of anti-references. Ask for the top three changes, each tied to a frame and criterion. Usually revise twice at most, with a third round only when a decision still needs evidence.
+4. Generate the standalone review with `adg review --base=<rev> --max-frames=0 --json`. Give the human reviewer the comparison and the viewer board for pinned comments. Wait for their selection before translating a direction into production assets.
+5. Record the selection and rejected directions in Decisions. Translate the selected typography, palette, and other shared values into project tokens and the kit, then express the selected layouts as `proposed` production frames under the existing [Layout review](#layout-review) rules. Delete the studies as part of that translation. Use the normal production proposal approval and implementation workflow for the resulting frames.
+
+### Study styling
+
+Put a CSS string inside a `<style>` nested under the frame's single root. Scope rules to a unique study selector. Use `[data-theme="light"]` and `[data-theme="dark"]` as ancestors to set or override custom properties on that root. The values belong to the study and stay out of `design/tokens.css`.
+
+For a display font, place a licensed, subsetted WOFF2 and its license in `design/art/`, import the font with `?url`, and use the returned data URL in `@font-face`. Give the face a study-specific family name. Budget at most 100 KiB of WOFF2 files per study, before base64 encoding. This is an authoring budget. Render from the embedded data URL so previews work offline and resolve the same font every time.
+
+```tsx
+import { Frame } from 'adg';
+import displayFont from '../art/dispatch-display.woff2?url';
+
+export default () => (
+  <Frame name="overview" width={640} height={360}>
+    <section data-study="dispatch" style={{ padding: 23.5, background: 'var(--study-paper)' }}>
+      <style>{`
+        @font-face { font-family: "Dispatch Display"; src: url("${displayFont}") format("woff2"); }
+        [data-theme="light"] [data-study="dispatch"] { --study-paper: #f6ede0; --text: #502a23; }
+        [data-theme="dark"] [data-study="dispatch"] { --study-paper: #281e23; --text: #f9e2c8; }
+        [data-study="dispatch"] h1 { color: var(--text); font: 42px "Dispatch Display", serif; }
+      `}</style>
+      <h1>Dispatch queue</h1>
+    </section>
+  </Frame>
+);
+```
 
 ## Frame transitions
 
@@ -550,6 +586,8 @@ The Float toolbar keeps Play explicit so ordinary specimen selection still inspe
 - a `style` outside `data-free` that sets anything but width, height or custom properties;
 - missing Tailwind `@theme inline` `--color-*` declarations (`KIT_THEME_UNMAPPED`) in `kit.css` when `kit.tokens` is `'tailwind-kit'` and `kit.css` uses `@import "tailwindcss"` or `@theme`.
 
+Frames in `studies/` skip token paint matching, the `<style>` finding, inline style property restrictions, and fractional pixel checks. The other frame checks still run in both themes. A discovered study without `design/direction.md` emits the non-blocking `DIRECTION_BRIEF_MISSING` warning.
+
 Each problem is one line, `<path>: <frame>: <problem>`. Completed rule findings exit 1. Build or frame-execution failures exit 2; `--json` returns `complete: false` with the observed partial findings. A completed check uses `complete: true`, with `CHECK_FAILED` when findings remain.
 
 An import-direction problem is one line, `<path>: import <source> violates import direction (<lower> -> <higher>); ...`. Same-layer findings name the direction, for example `(modules -> modules)`. It names the resolved source rather than a manual dependency annotation. Named-source checks lint those sources' outgoing imports, including targets outside the selected subset. Other imported helpers and erased type-only imports are outside the graph; review their ownership in the [read-only audit](asset-rules.md#2-run-a-read-only-audit).
@@ -748,7 +786,7 @@ Use `adg compare` when requested, required by project acceptance, or needed to i
 
 A frame uses its fixture's language and text, including dates under the fixture clock and time zone. For a new visual direction or redesign, use the standalone review to get approval of proposed frames before implementation. Include the states needed for that decision; standalone HTML and embed reviews include a live Light/Dark toggle so reviewers can switch themes without regenerating artifacts. Bind approved frames when they are implemented and retire proposals that close without implementation.
 
-A new project starts with two or three direction specimens that differ in palette, density and chrome. The user picks one before the tokens, components and pilot surface are developed.
+A new project or a new visual direction starts with [direction exploration](#direction-exploration).
 
 ## Layout review
 
@@ -1047,7 +1085,7 @@ The HTML opens directly in a browser and needs no running viewer. Cards are orga
 
 Before sharing an offline export, open the generated artifact with network access disabled and inspect the actual frame panes, including Before and After when present. Check the embedded fonts, artwork, and computed paint in the exported theme. Include an affected frame with authored motion and verify that its specimen stays still. For embed, check the artifact in the selected host or load the generated document locally.
 
-Standalone HTML and embed reviews store linked `design/art/` stylesheets once per unique content. Include font bytes as data URLs in the stylesheet for offline use. Shared font faces are hoisted once into the document stylesheet; standalone HTML isolates revisions into script-disabled frames only when the same font family differs across revisions.
+Standalone HTML and embed reviews store linked `design/art/` stylesheets once per unique content. Include font bytes as data URLs in the stylesheet for offline use. Shared font faces are hoisted once into the document stylesheet. Standalone HTML uses script-disabled preview frames for specimens with authored `<style>` and for conflicting embedded font definitions. Use standalone HTML to review studies with inline `@font-face`.
 
 The PNG shows up to 12 image cards at 2× with added frames, before-and-after comparisons and representative inherited changes. It also lists removed and moved frames. The footer counts frames omitted by grouping or by the sheet's size limit.
 

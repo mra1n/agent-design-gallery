@@ -4,10 +4,10 @@ import { existsSync, statSync, readFileSync, realpathSync, mkdirSync, writeFileS
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadTokens, refreshTypes, rejectLegacy, relative, isSourcePath, sourceDirectories, isFeatureInternal } from './project.mjs';
+import { loadTokens, refreshTypes, rejectLegacy, relative, isSourcePath, sourceDirectories, isFeatureInternal, isStudySource } from './project.mjs';
 import { themeCss, parseTokens } from './tokens.mjs';
 import { motionPrimitives, motionTokenCss } from './motion-primitives.mjs';
-import { componentOwner, withArtworkScope } from './runtime.mjs';
+import { componentOwner, withDesignScope } from './runtime.mjs';
 import { decodeHTML } from 'entities';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { frameDocument } from './frame-document.mjs';
@@ -84,7 +84,8 @@ function validateFrame(frame) {
   }
 }
 export async function buildSource(config, file, options = {}) {
-  try { return await withArtworkScope(() => buildDesignSource(config, file, options)); }
+  const study = isStudySource(relative({ root: config.design }, file));
+  try { return await withDesignScope(study, () => buildDesignSource(config, file, options)); }
   catch (error) {
     if (error instanceof CliError) throw error;
     const code = classifyError(error).error.code;

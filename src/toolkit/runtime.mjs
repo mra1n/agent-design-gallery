@@ -17,9 +17,18 @@ export function attributes(props) {
     return ` ${key}="${escape(value === true ? '' : value)}"`;
   }).join('');
 }
-const artworkScopes = new AsyncLocalStorage(), fallbackArtwork = new Map();
-const artworkSources = () => artworkScopes.getStore() ?? fallbackArtwork;
-export const withArtworkScope = work => artworkScopes.run(new Map(), work);
+const designScopes = new AsyncLocalStorage(), fallbackArtwork = new Map();
+const artworkSources = () => designScopes.getStore()?.artwork ?? fallbackArtwork;
+export const withDesignScope = (study, work) => designScopes.run({ study, artwork: new Map() }, work);
+export function assertStaticElement(type, props) {
+  const tag = type.toLowerCase(), study = designScopes.getStore()?.study;
+  if (tag === 'script' || tag === 'style' && !study) throw Error(`Forbidden <${type}>; use tokens and utility classes`);
+  if (study) {
+    const event = Object.keys(props ?? {}).find(key => /^on/i.test(key) && props[key] != null && props[key] !== false);
+    if (event) throw Error(`Forbidden attribute ${event}; use static markup and class`);
+  }
+  return tag;
+}
 export function registerArtwork(url, source) { artworkSources().set(url,source); return url; }
 export const artworkSource = url => artworkSources().get(url);
 const componentOwners = new WeakMap();
@@ -38,11 +47,19 @@ export function jsx(type, props = {}, key = props.key) {
     const owned = owner ? stamp(value, owner) : value;
     return key == null ? owned : stampIdentity(owned, {key, ...(owner ? {owner} : {})});
   }
-  if (['script', 'style'].includes(type.toLowerCase())) throw Error(`Forbidden <${type}>; use tokens and utility classes`);
+  const styleTag = assertStaticElement(type, props) === 'style';
+  if (styleTag && props.children != null && typeof props.children !== 'string') throw Error('Use a CSS string inside <style>');
   const art=artworkSource(props.src ?? props.href ?? props['xlink:href']);
   if(art)props={...props,'data-adg-art':art};
   if (key != null) props = {...props, 'data-adg-keys':JSON.stringify([...(props['data-adg-keys'] ? JSON.parse(props['data-adg-keys']) : []), {key}])};
-  const result = markup(`<${type}${attributes(props)}>${voids.has(type) ? '' : children(props.children) + `</${type}>`}`);
+  let html = `<${type}${attributes(props)}>`;
+  if (!voids.has(type)) {
+    const content = styleTag
+      ? (props.children ?? '').replace(/<\/style/gi, tag => '\\3c ' + tag.slice(1))
+      : children(props.children);
+    html += `${content}</${type}>`;
+  }
+  const result = markup(html);
   result.withOwner = owner => jsx(type, {...props, 'data-adg-owners':JSON.stringify([...(props['data-adg-owners'] ? JSON.parse(props['data-adg-owners']) : []), owner])});
   result.withIdentity = identity => jsx(type, {...props, key:undefined, 'data-adg-keys':JSON.stringify([...(props['data-adg-keys'] ? JSON.parse(props['data-adg-keys']) : []), identity])});
   return result;
