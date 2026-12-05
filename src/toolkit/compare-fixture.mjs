@@ -21,7 +21,7 @@ export function compareFixtureUrl(adapter, fixture, binding = {}) {
   validateCompareFixture(adapter, fixture);
   const relativeUrl = !/^https?:\/\//i.test(fixture.url);
   const port = binding.port ?? adapter.port;
-  const base = binding.origin ?? (port > 0 ? `http://127.0.0.1:${port}` : null);
+  const base = binding.origin ?? (port > 0 ? `http://127.0.0.1:${port}` : !binding.requireBound && adapter.start ? 'http://127.0.0.1:1' : null);
   if (relativeUrl && !base) {
     throw new CliError('CONFIG_INVALID', 'compare.port 0 needs compare.start to return { stop, port } or { stop, url }; fix adg.config.mjs');
   }
