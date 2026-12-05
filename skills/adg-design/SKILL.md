@@ -56,10 +56,10 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    ```
 
 2. **Author the proposal in the right place:**
-   - **Proposing a concrete component/module/surface change:** edit or add the owning file under `design/components/`, `design/modules/`, or `design/surfaces/` following `docs/asset-rules.md#layers-and-placement`, and mark every new or redesigned frame with `proposed="<scope>"` (a short kebab-case review scope name).
+   - **Proposing a concrete component/module/surface change:** edit or add the owning file under `design/components/`, `design/modules/`, or `design/surfaces/` following [layers and placement](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#layers-and-placement), and mark every new or redesigned frame with `proposed="<scope>"` (a short kebab-case review scope name).
    - Extend existing parts through props with unchanged defaults instead of duplicating markup or inventing surface-local controls.
-   - If proposing an interaction transition, add a `*.motion.json` edge with the same `proposed` scope (`docs/design-toolkit.md#frame-transitions`).
-   - Apply `docs/design-toolkit.md#layout-review`: group by meaning, keep one dismissal per overlay, paint via tokens only (never literal colors outside `data-brand`), and add frames only for visually distinct states (never duplicate frames for dark theme, locale, or width-only reflow).
+   - If proposing an interaction transition, add a `*.motion.json` edge with the same `proposed` scope ([frame transitions](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#frame-transitions)).
+   - Apply [layout review](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#layout-review): group by meaning, keep one dismissal per overlay, paint via tokens only (never literal colors outside `data-brand`), and add frames only for visually distinct states (never duplicate frames for dark theme, locale, or width-only reflow).
 
 3. **Check impacted sources:**
 
@@ -119,7 +119,7 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
 4. **Graduate the design assets in the same change:**
    - Remove `proposed="..."` from the implemented `<Frame>` elements (and any graduated `*.motion.json` edges).
    - Delete rejected proposal frames and completed `design/studies/*` files immediately.
-   - Update `design/implementation.json` (`docs/design-toolkit.md#implementation-mappings`) with exact bindings for new or moved files/symbols/styles (whole-source bindings without `part` for surfaces; version 2 transition bindings for motion edges).
+   - Update `design/implementation.json` ([implementation mappings](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#implementation-mappings)) with exact bindings for new or moved files/symbols/styles (whole-source bindings without `part` for surfaces; version 2 transition bindings for motion edges).
    - For current surface frames under `check.lifecycle: true`, declare `fixture` and `capture` when the project uses `compare`, or add a reasoned `captureExemptions` entry in `design/implementation.json` when faithful capture is unavailable.
 
 5. **Verify end to end (two-tier loop):**
@@ -168,7 +168,7 @@ For routine changes that do not alter the visual direction:
 ## Route 5: Explore and select an art direction
 
 1. **Write the brief first.** Keep `design/direction.md` project-owned and current. Include audience and context, three adjectives, one visual concept or metaphor, 3–5 reference links with a takeaway for each, anti-references, 2–3 signature moves, and a short Decisions section with chosen and rejected directions and reasons. Replace stale decisions. Keep third-party reference images out of Git and store local screenshots in the task's runs directory.
-2. **Make 4–6 divergent studies.** Assign each a distinct position on typography voice, density, color temperature and contrast, shape language, and metaphor. Keep the same 2–3 named key frames and real fixture content across every study. Follow `docs/design-toolkit.md#study-styling` for scoped theme overrides and offline display fonts. Run `adg check --read-only --json` and `adg render --theme=both` for the studies.
+2. **Make 4–6 divergent studies.** Assign each a distinct position on typography voice, density, color temperature and contrast, shape language, and metaphor. Keep the same 2–3 named key frames and real fixture content across every study. Follow [study styling](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#study-styling) for scoped theme overrides and offline display fonts. Run `adg check --read-only --json` and `adg render --theme=both` for the studies.
 3. **Get independent critique.** Give a fresh-context agent or subagent the brief and the rendered PNGs. Ask for additive scores per frame (0–2 each) for one focal point, hierarchy contrast between levels, spacing rhythm, a memorable signature element, fidelity to the adjectives, and avoidance of anti-references. Ask for the top three changes, tied to frames and criteria. Use at most two revision rounds by default and a third only when the decision needs more evidence.
 4. **Get human selection.** Share standalone `adg review --base="$base" --max-frames=0 --json` HTML and the viewer board for pinned comments. Wait for the selection and record the reasons in Decisions.
 5. **Translate the selection.** Put the selected display type, palette and effects into expressive token groups in `design/tokens.css`. Use two or three `expressive="<moment>"` signature moments and keep routine screens on the kit. Create `proposed` production frames and delete the studies in the same change. Request human approval through the review and board comments, using `data.expressiveFrames` to identify every affected signature frame before Route 2.

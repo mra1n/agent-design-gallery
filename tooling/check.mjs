@@ -156,4 +156,7 @@ if (statSync(path.join(root, mark)).size > 4096) {
   console.error(`${mark} exceeds the 4 KiB favicon budget.`);
   process.exitCode = 1;
 }
+const docsCheck = spawnSync(process.execPath, ['tooling/check-docs.mjs'], { cwd: root, stdio: 'inherit' });
+if (docsCheck.error) throw docsCheck.error;
+if (docsCheck.status !== 0) process.exitCode = 1;
 if (!process.exitCode) console.log(`Checked ${files.length} JavaScript, TypeScript and JSON files, module links, unused imports, diagnostic suppressions, browser shell routes, diagnostic exits, the Inspect defaults and the favicon budget.`);

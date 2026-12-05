@@ -78,16 +78,16 @@ Pause for user confirmation if the pilot scope or appearance policy was not alre
 3. Extract the app's existing visual tokens into `design/tokens.css`:
    - Exactly two blocks: `:root { ... }` (light) and `:root[data-theme="dark"] { ... }` (only overrides that change in dark).
    - Keep the four required tokens: `--font-ui`, `--font-mono`, `--canvas`, `--text`.
-   - Name all tokens by semantic role (`--surface`, `--text-secondary`, `--radius-panel`), never by raw value (`--gray-200`, `--radius-6`). Follow `docs/asset-rules.md#tokens`.
+   - Name all tokens by semantic role (`--surface`, `--text-secondary`, `--radius-panel`), never by raw value (`--gray-200`, `--radius-6`). Follow [tokens](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#tokens).
 4. Delete starter `example.tsx` / `fixtures/example.ts` files as soon as real pilot sources exist.
 
 ### Step 3: Split existing UI into ADG layers
 
-Core mental model: **`design/*.tsx` are build-time static visual specs, never imported by application runtime code.** Two authoring modes exist (`docs/design-toolkit.md#sources`):
+Core mental model: **`design/*.tsx` are build-time static visual specs, never imported by application runtime code.** Two authoring modes exist ([sources](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#sources)):
 - **Default zero-dependency string-JSX** (best for irregular UI, games, or custom chrome): no React state/hooks/effects, no `<style>` tags, no npm package imports, and HTML `class` (not `className`).
 - **Optional Component-library `kit` mode (`engine: 'react'`)** (best for regular standard-UI apps): configures `kit` in `adg.config.mjs` so `design/` shares `kit.ui` primitives and stateless presentational views directly with app code instead of duplicating markup, while preserving `design/tokens.css`, `@theme inline` color mappings in `kit.css` (guarded by `KIT_THEME_UNMAPPED`), and `< ~300`-line section-split shared views. Pass variants via plain props (including explicit `timeZone` when formatting clocks), put sample data in `design/fixtures/`, and put brand SVGs/images in `design/art/`.
 
-Map existing UI code to ADG layers using the first rule that applies (`docs/asset-rules.md#layers-and-placement`):
+Map existing UI code to ADG layers using the first rule that applies ([layers and placement](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#layers-and-placement)):
 
 1. **Values** (colors, type sizes, radii, shadows, spacing roles, motion timing) → `design/tokens.css`.
 2. **Shared building blocks** embedded by **two or more** feature blocks (buttons, fields, badges, status pills, shared cards, entity marks — domain meaning is allowed) → `design/components/<name>.tsx`.
@@ -98,7 +98,7 @@ Map existing UI code to ADG layers using the first rule that applies (`docs/asse
 4. **Full-page / full-region layouts** placing modules and components side by side → `design/surfaces/<name>.tsx`.
    - Surfaces contain only layout glue (`flex`, `grid`, `gap`, `padding`) and introduce no new controls or inline visual patterns.
 
-Frame authoring rules (`docs/asset-rules.md#states-frame-names-and-fidelity`):
+Frame authoring rules ([states, frame names, and fidelity](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#states-frame-names-and-fidelity)):
 - Declare frames in reading order (default first, then variants, states, edge cases).
 - Add a frame only for a visually distinct appearance. Never add separate frames for dark theme (rendered automatically from tokens), width-only reflow, or extra locales.
 - Single-part files name frames by state (`primary`, `disabled`); multi-part files prefix with the part (`<part>-<state>`).
@@ -106,7 +106,7 @@ Frame authoring rules (`docs/asset-rules.md#states-frame-names-and-fidelity`):
 
 ### Step 4: Bind implementation counterparts and verify
 
-1. Create `design/implementation.json` (`version: 1`, or `version: 2` when binding motion transitions; schema in `docs/design-toolkit.md#implementation-mappings`):
+1. Create `design/implementation.json` (`version: 1`, or `version: 2` when binding motion transitions; schema in [implementation mappings](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#implementation-mappings)):
    - Map each pilot implementation file/symbol/CSS to its defining `design/` source and `part`.
    - Bind surfaces as whole sources (omit `part`).
    - Use exported JS/TS symbol names for automatic lexical lookup, or an exact unique `anchor` substring for non-exported / non-JS/TS symbols (such as Vue or CSS).
@@ -120,8 +120,8 @@ Frame authoring rules (`docs/asset-rules.md#states-frame-names-and-fidelity`):
 
 3. For Stage 2+, once pilot bindings pass (and surface frames either have `fixture`/`capture` or reasoned `captureExemptions` in `design/implementation.json`), set `check.lifecycle: true` and re-run `adg check --read-only --json`.
 4. For Stage 3 (optional, when the app has deterministic local fixtures):
-   - Add a `compare` adapter to `adg.config.mjs` (`docs/design-toolkit.md#compare`).
-   - Add consumer-side literal-paint, shared-consumer, and token-naming checks (`docs/asset-rules.md#4-add-implementation-checks`).
+   - Add a `compare` adapter to `adg.config.mjs` ([compare](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#compare)).
+   - Add consumer-side literal-paint, shared-consumer, and token-naming checks ([implementation checks](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#4-add-implementation-checks)).
 
 ### Step 5: Wire project agent instructions
 
@@ -129,12 +129,12 @@ Add a concise ADG section to the repository's `AGENTS.md` (or `CLAUDE.md`) linki
 
 ## Track C: Existing `design/` library (governance and motion)
 
-1. **Governance:** follow `docs/asset-rules.md#adopting-an-existing-project` in order:
+1. **Governance:** follow [adopting an existing project](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#adopting-an-existing-project) in order:
    - Inventory existing sources, layers, consumers, and bindings.
    - Run `adg check --read-only --json` and report findings in a `File | Problem | Suggested fix` table without editing files during the audit.
    - Stop for user confirmation on batch order and appearance changes from token normalization.
    - Execute check-decided governance steps in batches (Enforce → Placement → Tokens → Lifecycle → Close).
-2. **Motion adoption:** follow `docs/asset-rules.md#adopting-motion` using `adg motion --coverage --json`:
+2. **Motion adoption:** follow [adopting motion](https://github.com/whzxc/agent-design-gallery/blob/main/docs/asset-rules.md#adopting-motion) using `adg motion --coverage --json`:
    - Round 1: inventory and map runtime motion sites in `design/motion-patterns.json` (design-only).
    - Round 2: author and bind one pilot playable flow (`*.motion.json`), verify clean `adg check`, and enable `check.strictMotion: true`.
    - Round 3: list runtime alignment gaps and **stop for project owner approval** before changing runtime behavior.
