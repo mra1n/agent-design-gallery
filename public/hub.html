@@ -6,6 +6,7 @@
   <meta name="referrer" content="same-origin">
   <title>Projects — Agent Design Gallery</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="hub.css">
   <link rel="stylesheet" href="access.css">
@@ -13,7 +14,17 @@
 </head>
 <body>
   <div id="hub">
-    <header class="hub-bar"><span>ADG</span></header>
+    <div class="hub-top">
+      <header class="hub-bar"><span>ADG</span></header>
+      <div class="hub-actions" role="toolbar" aria-label="Appearance">
+        <button id="hub-theme" type="button" class="hub-icon-button" popovertarget="hub-theme-menu" aria-label="Theme: System" aria-expanded="false" aria-haspopup="menu" title="Theme"><span data-icon="monitor" data-size="16"></span></button>
+      </div>
+    </div>
+    <div id="hub-theme-menu" class="hub-menu" popover role="menu" aria-label="Theme">
+      <button type="button" role="menuitemradio" data-theme-choice="system" aria-checked="true"><span data-icon="monitor" data-size="14"></span><span>System</span><span class="theme-check" data-icon="check" data-size="14"></span></button>
+      <button type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false"><span data-icon="sun" data-size="14"></span><span>Light</span><span class="theme-check" data-icon="check" data-size="14"></span></button>
+      <button type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false"><span data-icon="moon" data-size="14"></span><span>Dark</span><span class="theme-check" data-icon="check" data-size="14"></span></button>
+    </div>
     <main>
       <section aria-labelledby="projects-title">
         <div class="hub-heading">

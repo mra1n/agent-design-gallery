@@ -77,11 +77,19 @@ let manifest,
   assets = [],
   world = { x: 0, y: 0, width: 1, height: 1 },
   view = { x: 0, y: 0, scale: 1 };
+const media = matchMedia("(prefers-color-scheme: dark)");
+const readStoredTheme = () => {
+  try {
+    const saved = localStorage.getItem('adg-theme');
+    return saved === 'system' || saved === 'light' || saved === 'dark' ? saved : null;
+  } catch { return null; }
+};
+const writeStoredTheme = value => { try { localStorage.setItem('adg-theme', value); } catch {} };
 let width = viewport.clientWidth,
   height = viewport.clientHeight,
   dpr = devicePixelRatio,
-  theme = "system",
-  effectiveTheme = "dark",
+  theme = readStoredTheme() ?? "system",
+  effectiveTheme = theme === "system" ? (media.matches ? "dark" : "light") : theme,
   selected = null,
   active = null;
 let raf = 0,
@@ -311,7 +319,6 @@ function positionZoomMenu() {
   $("#zoom-menu").style.bottom = `${height - $(".zoom").getBoundingClientRect().top + 8}px`;
 }
 
-const media = matchMedia("(prefers-color-scheme: dark)");
 window.__adg = {
   ready: false,
   get metadataComplete() {return !!tokenManifest || (!!manifest && !manifest.loading && !derivedLanding);},
@@ -1234,7 +1241,9 @@ function applyTheme() {
   window.__adg.ready = false;
   effectiveTheme =
     theme === "system" ? (media.matches ? "dark" : "light") : theme;
+  document.documentElement.dataset.themePreference = theme;
   document.documentElement.dataset.theme = effectiveTheme;
+  document.documentElement.style.colorScheme = effectiveTheme;
   const css = getComputedStyle(document.documentElement);
   palette = Object.fromEntries(
     ["canvas", "surface", "surface-section", "surface-sunken", "text", "text-secondary", "text-tertiary", "accent", "border", "dot", "font-ui", "text-caption", "text-meta", "text-section"].map(
@@ -1262,14 +1271,24 @@ function applyTheme() {
 for (const b of $("#themes").children)
   b.onclick = () => {
     theme = b.dataset.theme;
-    localStorage.setItem('adg-theme', theme);
+    writeStoredTheme(theme);
     applyTheme();
     void refresh(true);
     save();
   };
 media.addEventListener("change", () => {
+  if (theme !== "system") return;
   applyTheme();
   void refresh(true);
+});
+window.addEventListener("storage", event => {
+  if (event.key !== 'adg-theme' || fixtureState) return;
+  const next = readStoredTheme() ?? 'system';
+  if (next === theme) return;
+  theme = next;
+  applyTheme();
+  void refresh(true);
+  save();
 });
 viewport.addEventListener(
   "wheel",
@@ -1729,9 +1748,11 @@ function applyTokenManifest(data) {
   if (!tokenManifest.tokenGroups.some(group => group.label === tokenCategory)) tokenCategory = null;
   fixtureState = data.fixture ?? null;
   if (previous?.directory !== data.directory) {
-    theme = data.theme;
+    const stored = fixtureState ? null : readStoredTheme();
+    theme = stored ?? data.theme ?? 'system';
     sidebar = !!fixtureState?.sidebar;
     applyTheme();
+    if (stored && stored !== data.theme) save();
   }
   for (const element of document.querySelectorAll('.directory-name')) element.textContent = data.label;
   $('#app-directory').title = data.directory;
@@ -1762,8 +1783,10 @@ async function applyManifest(data, force = false) {
   if (changedRoot) {
     fixtureState=data.fixture ?? null;
     if (!derivedLanding || catalog?.directory !== data.directory) {
-      theme = data.theme;
+      const stored = fixtureState ? null : readStoredTheme();
+      theme = stored ?? data.theme ?? 'system';
       applyTheme();
+      if (stored && stored !== data.theme) save();
     }
     if (!leavingOverlayView) sidebar = !!fixtureState?.sidebar;
     inspector = !!fixtureState && data.inspector;

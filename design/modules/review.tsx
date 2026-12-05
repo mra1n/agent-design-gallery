@@ -28,9 +28,10 @@ export function ReviewHeader() {
       <div class="flex items-center gap-[9px] text-meta"><code class="font-mono">{base}</code>
         <span aria-hidden="true" class="text-accent">→</span><code class="font-mono">{head}</code>
       </div>
-      <div role="group" aria-label="Preview theme" class="flex items-center gap-[4px] border-l border-border pl-[14px]">
-        <Control compact>Light</Control>
-        <Control compact selected>Dark</Control>
+      <div class="flex items-center border-l border-border pl-[14px]">
+        <button type="button" aria-label="Theme: Dark" aria-expanded={false} aria-haspopup="menu" class="grid size-7 place-items-center rounded-[6px] border border-border bg-surface text-text">
+          <Icon name="moon" size={15} />
+        </button>
       </div>
     </div>
   </header>;

@@ -11,20 +11,83 @@ const searchBox = document.querySelector('#hub-search');
 const searchInput = document.querySelector('#hub-search-input');
 const searchKey = document.querySelector('#hub-search-key');
 const searchClear = document.querySelector('#hub-search-clear');
+const themeButton = document.querySelector('#hub-theme');
+const themeMenu = document.querySelector('#hub-theme-menu');
 const media = matchMedia('(prefers-color-scheme: dark)');
+const themeMeta = {
+  system: { icon: 'monitor', label: 'System' },
+  light: { icon: 'sun', label: 'Light' },
+  dark: { icon: 'moon', label: 'Dark' },
+};
 
 let projectData = [];
 let instanceData = [];
 let rootData = [];
 let rescanning = false;
+let themePreference = 'system';
 
-function applyTheme() {
-  const saved = localStorage.getItem('adg-theme');
-  document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : media.matches ? 'dark' : 'light';
+function readStoredTheme() {
+  try {
+    const saved = localStorage.getItem('adg-theme');
+    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+  } catch { return 'system'; }
 }
-applyTheme();
-media.addEventListener('change', applyTheme);
+function applyTheme(nextPreference = readStoredTheme()) {
+  themePreference = nextPreference === 'light' || nextPreference === 'dark' || nextPreference === 'system' ? nextPreference : 'system';
+  const resolved = themePreference === 'system' ? (media.matches ? 'dark' : 'light') : themePreference;
+  document.documentElement.dataset.themePreference = themePreference;
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.style.colorScheme = resolved;
+  const meta = themeMeta[themePreference];
+  if (themeButton) {
+    themeButton.setAttribute('aria-label', `Theme: ${meta.label}`);
+    themeButton.title = `Theme: ${meta.label}`;
+    const holder = themeButton.querySelector('[data-icon]');
+    if (holder) {
+      holder.dataset.icon = meta.icon;
+      holder.innerHTML = icon(meta.icon, 16);
+    }
+  }
+  if (themeMenu) {
+    for (const choice of themeMenu.querySelectorAll('[data-theme-choice]')) {
+      choice.setAttribute('aria-checked', String(choice.dataset.themeChoice === themePreference));
+    }
+  }
+}
 hydrateIcons();
+applyTheme();
+media.addEventListener('change', () => { if (themePreference === 'system') applyTheme('system'); });
+window.addEventListener('storage', event => { if (event.key === 'adg-theme') applyTheme(); });
+if (themeMenu && themeButton) {
+  const choices = [...themeMenu.querySelectorAll('[data-theme-choice]')];
+  themeMenu.addEventListener('toggle', event => {
+    themeButton.setAttribute('aria-expanded', String(event.newState === 'open'));
+  });
+  themeMenu.addEventListener('click', event => {
+    const choice = event.target.closest('[data-theme-choice]')?.dataset.themeChoice;
+    if (!choice) return;
+    try { localStorage.setItem('adg-theme', choice); } catch {}
+    applyTheme(choice);
+    themeMenu.hidePopover();
+    themeButton.focus({ preventScroll: true });
+  });
+  themeMenu.addEventListener('keydown', event => {
+    const index = choices.indexOf(document.activeElement);
+    const next = event.key === 'ArrowDown' ? choices[index < 0 ? 0 : (index + 1) % choices.length]
+      : event.key === 'ArrowUp' ? choices[index <= 0 ? choices.length - 1 : index - 1]
+      : event.key === 'Home' ? choices[0]
+      : event.key === 'End' ? choices.at(-1)
+      : null;
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+  themeButton.addEventListener('keydown', event => {
+    if (!themeMenu.matches(':popover-open')) return;
+    if (event.key === 'ArrowDown' || event.key === 'Home') { event.preventDefault(); choices[0]?.focus(); }
+    else if (event.key === 'ArrowUp' || event.key === 'End') { event.preventDefault(); choices.at(-1)?.focus(); }
+  });
+}
 
 async function api(url, init) {
   const response = await dataFetch(url, init);

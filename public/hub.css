@@ -12,8 +12,18 @@ button { font:inherit; color:inherit; border:0; cursor:pointer; }
 [data-icon] { display:inline-flex; flex:none; }
 @keyframes hub-spin { to { transform:rotate(360deg); } }
 #hub { min-height:100dvh; padding:12px; display:flex; flex-direction:column; gap:32px; }
+.hub-top { display:flex; align-items:center; justify-content:space-between; width:100%; gap:12px; }
 .hub-bar { display:inline-flex; align-self:flex-start; align-items:center; height:44px; padding:6px; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
 .hub-bar span { padding:0 8px; font-size:var(--text-section); font-weight:650; }
+.hub-actions { display:inline-flex; align-items:center; height:44px; padding:6px; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
+.hub-icon-button { display:grid; place-items:center; width:var(--control-size); height:var(--control-size); padding:0; border-radius:var(--radius-row); background:none; color:var(--text-secondary); }
+.hub-icon-button:hover, .hub-icon-button[aria-expanded="true"] { background:var(--surface-sunken); color:var(--text); }
+.hub-menu { position:fixed; inset:64px 12px auto auto; margin:0; width:156px; padding:6px; border:0; border-radius:var(--radius-menu); background:var(--surface); color:var(--text); box-shadow:var(--shadow-menu); }
+.hub-menu button { display:flex; align-items:center; gap:8px; width:100%; height:var(--menu-item-height); padding:0 10px; border-radius:var(--radius-row); background:none; text-align:left; }
+.hub-menu button:hover { background:var(--surface-sunken); }
+.hub-menu button > [data-icon]:first-child { color:var(--text-secondary); }
+.hub-menu button .theme-check { margin-left:auto; color:var(--text); opacity:0; }
+.hub-menu button[aria-checked="true"] .theme-check { opacity:1; }
 #hub main { display:flex; flex-direction:column; gap:32px; width:100%; max-width:1080px; margin:0 auto; padding-top:24px; }
 #hub main>section { display:flex; flex-direction:column; gap:16px; }
 #hub main>.live-section { gap:12px; }

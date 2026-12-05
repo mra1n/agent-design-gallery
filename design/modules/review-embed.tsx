@@ -8,9 +8,8 @@ type EmbedTarget = 'codex' | 'antigravity';
 function ReviewOptions({ zoom = false }: { zoom?: boolean }) {
   return (
     <div class="flex flex-wrap items-center gap-[6px] [--control-size:26px]">
-      <div role="group" aria-label="Preview theme" class="flex gap-px rounded-row bg-surface-sunken p-[2px]">
-        <IconButton icon="sun" iconSize={15} label="Light" pressed={false} />
-        <IconButton icon="moon" iconSize={15} label="Dark" form="active" pressed />
+      <div class="flex gap-px rounded-row bg-surface-sunken p-[2px]">
+        <IconButton icon="moon" iconSize={15} label="Theme: Dark" expanded={false} />
       </div>
       <div role="group" aria-label="Comparison mode" class="flex gap-px rounded-row bg-surface-sunken p-[2px]">
         <IconButton icon="columns-2" iconSize={15} label="Split view" pressed={false} />

@@ -22,6 +22,15 @@ const icons = {
   expand: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/></svg>',
   external: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>',
   close: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>',
+  monitor: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+};
+const themeMeta = {
+  system: { icon: icons.monitor, label: 'System' },
+  light: { icon: icons.sun, label: 'Light' },
+  dark: { icon: icons.moon, label: 'Dark' },
 };
 
 function originHtml(origin) {
@@ -128,8 +137,10 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
   const framed = cards.some(card => card.before?.framed || card.after?.framed);
   const framesPolicy = framed ? 'frame-src about:; ' : '';
   const metadata = safeJson({ cards: cards.map(({ before, after, difference }) => ({ before, after, difference: Boolean(difference) })), attributes });
+  const initialPreference = ['system', 'light', 'dark'].includes(report.themePreference) ? report.themePreference : theme;
+  const initialMeta = themeMeta[initialPreference];
   return `<!doctype html>
-<html lang="en" data-theme="${theme}" data-initial-theme="${theme}">
+<html lang="en" data-theme="${theme}" data-theme-preference="${initialPreference}" data-initial-theme="${theme}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -144,9 +155,13 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
       <div class="revisions" aria-label="Compared revisions">
         ${mastheadRevisions(report, activeCommits)}
       </div>
-      <div class="theme-toggle" role="group" aria-label="Preview theme" data-theme-toggle>
-        <button type="button" data-theme-choice="light" aria-pressed="${theme === 'light'}">Light</button>
-        <button type="button" data-theme-choice="dark" aria-pressed="${theme === 'dark'}">Dark</button>
+      <div class="theme-toggle" data-theme-toggle>
+        <button type="button" class="theme-trigger" popovertarget="review-theme-menu" aria-label="Theme: ${initialMeta.label}" aria-expanded="false" aria-haspopup="menu" title="Theme: ${initialMeta.label}" data-theme-trigger>${initialMeta.icon}</button>
+        <div id="review-theme-menu" class="theme-menu" popover role="menu" aria-label="Preview theme" data-theme-menu>
+          <button type="button" role="menuitemradio" data-theme-choice="system" aria-checked="${initialPreference === 'system'}">${icons.monitor}<span>System</span><span class="theme-check">${icons.check}</span></button>
+          <button type="button" role="menuitemradio" data-theme-choice="light" aria-checked="${initialPreference === 'light'}">${icons.sun}<span>Light</span><span class="theme-check">${icons.check}</span></button>
+          <button type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="${initialPreference === 'dark'}">${icons.moon}<span>Dark</span><span class="theme-check">${icons.check}</span></button>
+        </div>
       </div>
     </div>
   </header>
@@ -238,7 +253,13 @@ function mountPreviews(restore) {
   const zoomScale = document.getElementById('zoom-scale');
   const zoomNames = { compare: 'Compare', before: 'Before', after: 'After', difference: 'Difference' };
   const initialTheme = document.documentElement.dataset.initialTheme || document.documentElement.dataset.theme;
-  let activeTheme = document.documentElement.dataset.theme;
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  let themePreference = ['system', 'light', 'dark'].includes(document.documentElement.dataset.themePreference)
+    ? document.documentElement.dataset.themePreference : 'system';
+  const resolveTheme = preference => preference === 'system' ? (media.matches ? 'dark' : 'light') : preference;
+  let activeTheme = resolveTheme(themePreference);
+  document.documentElement.dataset.theme = activeTheme;
+  document.documentElement.style.colorScheme = activeTheme;
   let activeZoom;
   const expandStyle = list => {
     let out = '';
@@ -531,12 +552,28 @@ function mountPreviews(restore) {
   });
   const zoomSizes = new ResizeObserver(fitZoom);
   zoomSizes.observe(zoomPanes);
-  function applyTheme(nextTheme) {
-    if ((nextTheme !== 'light' && nextTheme !== 'dark') || nextTheme === activeTheme) return;
-    activeTheme = nextTheme;
+  const themeTrigger = document.querySelector('[data-theme-trigger]');
+  const themeMenu = document.querySelector('[data-theme-menu]');
+  const themeLabels = { system: 'System', light: 'Light', dark: 'Dark' };
+  function applyTheme(nextPreference) {
+    if (!['system', 'light', 'dark'].includes(nextPreference)) return;
+    themePreference = nextPreference;
+    activeTheme = resolveTheme(themePreference);
+    document.documentElement.dataset.themePreference = themePreference;
     document.documentElement.dataset.theme = activeTheme;
+    document.documentElement.style.colorScheme = activeTheme;
+    const labelText = 'Theme: ' + themeLabels[themePreference];
+    if (themeTrigger) {
+      themeTrigger.setAttribute('aria-label', labelText);
+      themeTrigger.title = labelText;
+    }
     for (const button of document.querySelectorAll('[data-theme-choice]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.themeChoice === activeTheme));
+      const selected = button.dataset.themeChoice === themePreference;
+      button.setAttribute('aria-checked', String(selected));
+      if (selected && themeTrigger) {
+        const iconNode = button.querySelector('svg');
+        if (iconNode) themeTrigger.replaceChildren(iconNode.cloneNode(true));
+      }
     }
     for (const host of document.querySelectorAll('.specimen')) {
       if (host.shadowRoot) {
@@ -549,10 +586,44 @@ function mountPreviews(restore) {
     const switched = activeTheme !== initialTheme;
     for (const note of document.querySelectorAll('[data-diff-theme-note]')) note.hidden = !switched;
   }
-  document.querySelector('[data-theme-toggle]')?.addEventListener('click', event => {
-    const button = event.target.closest('[data-theme-choice]');
-    if (button) applyTheme(button.dataset.themeChoice);
-  });
+  applyTheme(themePreference);
+  media.addEventListener('change', () => { if (themePreference === 'system') applyTheme('system'); });
+  if (themeMenu && themeTrigger) {
+    const choices = [...themeMenu.querySelectorAll('[data-theme-choice]')];
+    const placeMenu = () => {
+      const rect = themeTrigger.getBoundingClientRect();
+      themeMenu.style.top = Math.round(rect.bottom + 6) + 'px';
+      themeMenu.style.left = Math.max(8, Math.round(rect.right - themeMenu.offsetWidth)) + 'px';
+    };
+    themeMenu.addEventListener('toggle', event => {
+      themeTrigger.setAttribute('aria-expanded', String(event.newState === 'open'));
+      if (event.newState === 'open') placeMenu();
+    });
+    window.addEventListener('resize', () => { if (themeMenu.matches(':popover-open')) placeMenu(); });
+    themeMenu.addEventListener('click', event => {
+      const button = event.target.closest('[data-theme-choice]');
+      if (!button) return;
+      applyTheme(button.dataset.themeChoice);
+      themeMenu.hidePopover();
+      themeTrigger.focus({ preventScroll: true });
+    });
+    themeMenu.addEventListener('keydown', event => {
+      const index = choices.indexOf(document.activeElement);
+      const next = event.key === 'ArrowDown' ? choices[index < 0 ? 0 : (index + 1) % choices.length]
+        : event.key === 'ArrowUp' ? choices[index <= 0 ? choices.length - 1 : index - 1]
+        : event.key === 'Home' ? choices[0]
+        : event.key === 'End' ? choices.at(-1)
+        : null;
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+    });
+    themeTrigger.addEventListener('keydown', event => {
+      if (!themeMenu.matches(':popover-open')) return;
+      if (event.key === 'ArrowDown' || event.key === 'Home') { event.preventDefault(); choices[0]?.focus(); }
+      else if (event.key === 'ArrowUp' || event.key === 'End') { event.preventDefault(); choices.at(-1)?.focus(); }
+    });
+  }
 }
 
 const documentStyles = `
@@ -574,10 +645,17 @@ const documentStyles = `
   .revisions{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;white-space:nowrap}
   .revisions code{color:var(--muted)}
   .revision-arrow{color:var(--accent)}
-  .theme-toggle{display:inline-flex;align-items:center;gap:4px;border-left:1px solid var(--line);padding-left:14px}
-  .theme-toggle button{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:3px 9px;
-    border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12px;line-height:1.2;white-space:nowrap}
-  .theme-toggle button:hover,.theme-toggle button[aria-pressed="true"]{background:var(--nav-tint);color:var(--accent)}
+  .theme-toggle{display:inline-flex;align-items:center;border-left:1px solid var(--line);padding-left:14px}
+  .theme-trigger{display:grid;place-items:center;width:28px;height:28px;padding:0;
+    border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+  .theme-trigger:hover,.theme-trigger[aria-expanded="true"]{background:var(--nav-tint);color:var(--accent)}
+  .theme-menu{position:fixed;margin:0;padding:4px;width:148px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 8px 24px rgb(0 0 0 / 18%)}
+  .theme-menu button{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font-size:12px;text-align:left}
+  .theme-menu button:hover{background:var(--group)}
+  .theme-menu button svg{flex:none;color:var(--muted)}
+  .theme-menu button .theme-check{margin-left:auto;display:inline-flex;opacity:0}
+  .theme-menu button .theme-check svg{color:var(--accent)}
+  .theme-menu button[aria-checked="true"] .theme-check{opacity:1}
   .diff-meta{display:inline-flex;align-items:baseline;gap:6px}
   .diff-theme-note{color:var(--warning)}
   .diff-theme-note[hidden]{display:none}

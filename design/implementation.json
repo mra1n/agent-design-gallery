@@ -473,6 +473,18 @@
       "design": [{ "source": "design/modules/hub-home.tsx", "part": "HubBar" }]
     },
     {
+      "implementation": { "file": "public/hub.html", "symbol": "hub-theme", "anchor": "id=\"hub-theme\"" },
+      "design": [{ "source": "design/modules/hub-home.tsx", "part": "HubThemeControl" }]
+    },
+    {
+      "implementation": { "file": "public/hub.css", "symbol": "hub-actions", "anchor": ".hub-actions {" },
+      "design": [{ "source": "design/modules/hub-home.tsx", "part": "HubThemeControl" }]
+    },
+    {
+      "implementation": { "file": "public/hub.js", "symbol": "applyTheme", "anchor": "function applyTheme(" },
+      "design": [{ "source": "design/modules/hub-home.tsx", "part": "HubThemeControl" }]
+    },
+    {
       "implementation": { "file": "public/hub.js", "symbol": "updateRescanState", "anchor": "function updateRescanState()" },
       "design": [{ "source": "design/modules/hub-home.tsx", "part": "Rescan" }]
     },

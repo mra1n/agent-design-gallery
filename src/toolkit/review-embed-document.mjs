@@ -9,15 +9,31 @@ const cssText = value => value.replace(/<\/style/gi, '<\\/style');
 const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
 const short = revision => revision?.slice(0, 8) ?? 'Working';
 
-function iconButton(icon, label, attribute, { pressed, codex = false, hidden = false } = {}) {
+const themeChoiceMeta = {
+  system: { icon: 'monitor', label: 'System' },
+  light: { icon: 'sun', label: 'Light' },
+  dark: { icon: 'moon', label: 'Dark' },
+};
+
+function iconButton(icon, label, attribute, { pressed, expanded, haspopup, codex = false, hidden = false } = {}) {
   const tooltip = codex ? 'data-tooltip' : 'title';
-  return `<button type="button" ${attribute} aria-label="${escape(label)}" ${tooltip}="${escape(label)}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${hidden ? ' hidden' : ''}>${Icon({ name: icon, size: 15 })}</button>`;
+  return `<button type="button" ${attribute} aria-label="${escape(label)}" ${tooltip}="${escape(label)}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${expanded === undefined ? '' : ` aria-expanded="${expanded}"`}${haspopup ? ` aria-haspopup="${haspopup}"` : ''}${hidden ? ' hidden' : ''}>${Icon({ name: icon, size: 15 })}</button>`;
 }
 
-function viewOptions(theme, changed, codex) {
+function viewOptions(themePreference, changed, codex) {
   const toggle = (icon, label, value, pressed) => iconButton(icon, label, `data-choice="${value}"`, { pressed, codex });
-  return `<div class="icon-group" role="group" aria-label="Preview theme">
-    ${toggle('sun', 'Light', 'light', theme === 'light')}${toggle('moon', 'Dark', 'dark', theme === 'dark')}
+  const current = themeChoiceMeta[themePreference] ?? themeChoiceMeta.system;
+  const item = value => {
+    const meta = themeChoiceMeta[value];
+    return `<button type="button" role="menuitemradio" data-theme-choice="${value}" aria-checked="${themePreference === value}">${Icon({ name: meta.icon, size: 14 })}<span>${meta.label}</span><span class="theme-check">${Icon({ name: 'check', size: 14 })}</span></button>`;
+  };
+  return `<div class="theme-picker" data-theme-picker>
+    <div class="icon-group">
+      ${iconButton(current.icon, 'Theme: ' + current.label, 'data-theme-trigger', { expanded: false, haspopup: 'menu', codex })}
+    </div>
+    <div class="theme-menu" role="menu" aria-label="Preview theme" data-theme-menu hidden>
+      ${item('system')}${item('light')}${item('dark')}
+    </div>
   </div>
   ${changed ? `<div class="icon-group" data-compare-options role="group" aria-label="Comparison mode">
     ${toggle('columns-2', 'Split view', 'split', false)}${toggle('arrow-left-right', 'Slider view', 'slider', true)}
@@ -70,6 +86,7 @@ function revisionsHtml(report) {
 
 export function reviewEmbedDocument(report, { properties, styleChunks, styles, templates, attributes = [] }, target = 'antigravity') {
   const { title, theme, base, head, cards, failures } = report;
+  const themePreference = ['system', 'light', 'dark'].includes(report.themePreference) ? report.themePreference : theme;
   const codex = target === 'codex';
   const changed = cards.some(card => card.before);
   const payload = {
@@ -79,9 +96,9 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const zoomButton = (icon, label, action) => iconButton(icon, label, `data-zoom="${action}"`, { codex });
   const fragment = `<style>${cssText(properties.join('\n'))}\n${stylesForEmbed}</style>
-<div id="embed-root" data-preview-theme="${escape(theme)}" data-comparison-mode="slider">
+<div id="embed-root" data-preview-theme="${escape(theme)}" data-theme-preference="${escape(themePreference)}" data-comparison-mode="slider">
   <header class="review-toolbar" data-review-options>
-    ${viewOptions(theme, changed, codex)}
+    ${viewOptions(themePreference, changed, codex)}
     <span class="summary">${escape(summaryLine(report))}</span>
     <span class="revisions">${revisionsHtml(report)}</span>
   </header>
@@ -97,7 +114,7 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
       ${zoomButton('x', 'Close enlarged view', 'close')}
     </header>
     <div class="zoom-toolbar" data-review-options>
-      ${viewOptions(theme, changed, codex)}
+      ${viewOptions(themePreference, changed, codex)}
       <div class="icon-group zoom-group" role="group" aria-label="Zoom">
         ${zoomButton('minus', 'Zoom out', 'out')}
         <output data-zoom-scale aria-label="Zoom level">Fit</output>
@@ -154,8 +171,13 @@ function mountEmbed(restore) {
   const zoomContent = dialog.querySelector('[data-zoom-content]');
   const zoomScale = dialog.querySelector('[data-zoom-scale]');
   const sheetCache = new Map();
-  const appearance = { theme: root.dataset.previewTheme, mode: root.dataset.comparisonMode };
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  const resolveTheme = preference => preference === 'system' ? (media.matches ? 'dark' : 'light') : preference;
+  const initialPreference = ['system', 'light', 'dark'].includes(root.dataset.themePreference) ? root.dataset.themePreference : 'system';
+  const appearance = { preference: initialPreference, theme: resolveTheme(initialPreference), mode: root.dataset.comparisonMode };
   const zoomState = { ...appearance };
+  const themeLabels = { system: 'System', light: 'Light', dark: 'Dark' };
+  root.dataset.previewTheme = appearance.theme;
   let activeZoom;
   let zoom = 100;
 
@@ -253,20 +275,100 @@ function mountEmbed(restore) {
 
   function updatePressed(toolbar, state) {
     for (const button of toolbar.querySelectorAll('[data-choice]')) {
-      button.setAttribute('aria-pressed', String([state.theme, state.mode].includes(button.dataset.choice)));
+      button.setAttribute('aria-pressed', String(state.mode === button.dataset.choice));
+    }
+    const trigger = toolbar.querySelector('[data-theme-trigger]');
+    const menu = toolbar.querySelector('[data-theme-menu]');
+    if (trigger && menu) {
+      const labelText = 'Theme: ' + themeLabels[state.preference];
+      trigger.setAttribute('aria-label', labelText);
+      if (trigger.hasAttribute('data-tooltip')) trigger.dataset.tooltip = labelText;
+      else trigger.title = labelText;
+      for (const option of menu.querySelectorAll('[data-theme-choice]')) {
+        const selected = option.dataset.themeChoice === state.preference;
+        option.setAttribute('aria-checked', String(selected));
+        if (selected) {
+          const iconNode = option.querySelector('svg');
+          if (iconNode) {
+            const copy = iconNode.cloneNode(true);
+            copy.setAttribute('width', '15');
+            copy.setAttribute('height', '15');
+            trigger.replaceChildren(copy);
+          }
+        }
+      }
+    }
+  }
+
+  function closeMenus(except) {
+    for (const picker of root.querySelectorAll('[data-theme-picker]')) {
+      if (picker === except) continue;
+      const menu = picker.querySelector('[data-theme-menu]');
+      const trigger = picker.querySelector('[data-theme-trigger]');
+      if (menu) menu.hidden = true;
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
     }
   }
 
   function wireOptions(toolbar, state, render) {
+    const picker = toolbar.querySelector('[data-theme-picker]');
+    const trigger = picker?.querySelector('[data-theme-trigger]');
+    const menu = picker?.querySelector('[data-theme-menu]');
+    const choices = menu ? [...menu.querySelectorAll('[data-theme-choice]')] : [];
+    const setOpen = open => {
+      if (!menu || !trigger) return;
+      if (open) closeMenus(picker);
+      menu.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    };
     toolbar.addEventListener('click', event => {
+      const themeTrigger = event.target.closest('[data-theme-trigger]');
+      if (themeTrigger && menu) {
+        event.stopPropagation();
+        setOpen(menu.hidden);
+        return;
+      }
+      const themeChoice = event.target.closest('[data-theme-choice]')?.dataset.themeChoice;
+      if (themeChoice) {
+        state.preference = themeChoice;
+        state.theme = resolveTheme(themeChoice);
+        updatePressed(toolbar, state);
+        setOpen(false);
+        trigger?.focus({ preventScroll: true });
+        render();
+        return;
+      }
       const choice = event.target.closest('[data-choice]')?.dataset.choice;
       if (!choice) return;
-      if (choice === 'light' || choice === 'dark') state.theme = choice;
-      else state.mode = choice;
+      state.mode = choice;
       updatePressed(toolbar, state);
       render();
     });
+    if (menu && trigger) {
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.focus(); return; }
+        const index = choices.indexOf(document.activeElement);
+        const next = event.key === 'ArrowDown' ? choices[index < 0 ? 0 : (index + 1) % choices.length]
+          : event.key === 'ArrowUp' ? choices[index <= 0 ? choices.length - 1 : index - 1]
+          : event.key === 'Home' ? choices[0]
+          : event.key === 'End' ? choices.at(-1)
+          : null;
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+      });
+      trigger.addEventListener('keydown', event => {
+        if (menu.hidden) return;
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); return; }
+        if (event.key === 'ArrowDown' || event.key === 'Home') { event.preventDefault(); choices[0]?.focus(); }
+        else if (event.key === 'ArrowUp' || event.key === 'End') { event.preventDefault(); choices.at(-1)?.focus(); }
+      });
+    }
   }
+
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-theme-picker]')) closeMenus();
+  });
 
   const scenes = [...root.querySelectorAll('[data-embed-card]')].map(article => {
     const card = data.cards[Number(article.dataset.embedCard)];
@@ -277,12 +379,27 @@ function mountEmbed(restore) {
     return scene;
   });
 
-  wireOptions(controls, appearance, () => {
+  const renderMain = () => {
+    root.dataset.themePreference = appearance.preference;
     root.dataset.previewTheme = appearance.theme;
     root.dataset.comparisonMode = appearance.mode;
     for (const scene of scenes) scene.render();
-  });
+  };
+  updatePressed(controls, appearance);
+  wireOptions(controls, appearance, renderMain);
   wireOptions(zoomControls, zoomState, () => activeZoom?.render());
+  media.addEventListener('change', () => {
+    if (appearance.preference === 'system') {
+      appearance.theme = resolveTheme('system');
+      updatePressed(controls, appearance);
+      renderMain();
+    }
+    if (activeZoom && zoomState.preference === 'system') {
+      zoomState.theme = resolveTheme('system');
+      updatePressed(zoomControls, zoomState);
+      activeZoom.render();
+    }
+  });
 
   function openZoom(card) {
     const { origin, before, after } = card;

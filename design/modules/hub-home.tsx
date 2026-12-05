@@ -13,6 +13,14 @@ export function HubBar() {
   );
 }
 
+export function HubThemeControl() {
+  return (
+    <Toolbar>
+      <IconButton icon="monitor" label="Theme: System" expanded={false} />
+    </Toolbar>
+  );
+}
+
 export function Rescan({ pending = false, disabled = false }: { pending?: boolean; disabled?: boolean }) {
   return (
     <div class={pending ? 'opacity-60' : ''}>

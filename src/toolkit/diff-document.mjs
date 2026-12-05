@@ -230,6 +230,12 @@ function renderReviewBody(review) {
       ${count('moved', `<strong>${counts.moved}</strong> moved`)}
       ${count('changed', `<strong>${counts.changed}</strong> changed (direct ${counts.direct}, inherited ${counts.inherited})`)}
     </div>
+    <button type="button" class="review-theme-trigger" popovertarget="diff-theme-menu" aria-label="Theme: System" aria-expanded="false" aria-haspopup="menu" title="Theme: System" data-theme-trigger><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg></button>
+    <div id="diff-theme-menu" class="review-theme-menu" popover role="menu" aria-label="Theme" data-theme-menu>
+      <button type="button" role="menuitemradio" data-theme-choice="system" aria-checked="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg><span>System</span><span class="theme-check"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+      <button type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>Light</span><span class="theme-check"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+      <button type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span>Dark</span><span class="theme-check"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+    </div>
   </header>
   <div class="review-scroll">${renderReviewFailures(review.failures)}${renderedSections}${empty}</div>`;
 }
@@ -295,9 +301,10 @@ export function reviewDocumentHtml(review) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escapeHtml(title)}</title>
+  <script>(()=>{try{const s=localStorage.getItem('adg-theme');const p=s==='light'||s==='dark'||s==='system'?s:'system';const r=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;const d=document.documentElement;d.dataset.themePreference=p;d.dataset.theme=r;d.style.colorScheme=r;}catch{}})();</script>
   <style>
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Inter, sans-serif;
       --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
       --text-title: 15px;
@@ -321,30 +328,39 @@ export function reviewDocumentHtml(review) {
       --text-tertiary: #7c7c77;
       --accent: #1c1c1a;
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --canvas: #121212;
-        --surface: #1f1f1f;
-        --surface-section: #191919;
-        --surface-sunken: #2a2a2a;
-        --border: #2d2d2d;
-        --text: #efefed;
-        --text-secondary: #a8a8a4;
-        --text-tertiary: #85857f;
-        --accent: #efefed;
-      }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --canvas: #121212;
+      --surface: #1f1f1f;
+      --surface-section: #191919;
+      --surface-sunken: #2a2a2a;
+      --border: #2d2d2d;
+      --text: #efefed;
+      --text-secondary: #a8a8a4;
+      --text-tertiary: #85857f;
+      --accent: #efefed;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font: var(--text-body)/1.35 var(--font-ui); color: var(--text); background: var(--canvas); }
     main#review-document { max-width: 1480px; margin: 16px auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); overflow: hidden; }
     main#review-document .review-scroll { overflow: visible; }
-    ${REVIEW_STYLES}
+    .review-theme-trigger { display:grid; place-items:center; width:30px; height:30px; padding:0; border:1px solid var(--border); border-radius:var(--radius-row); background:var(--surface); color:var(--text-secondary); cursor:pointer; flex:none; }
+    .review-theme-trigger:hover, .review-theme-trigger[aria-expanded="true"] { background:var(--surface-sunken); color:var(--text); }
+    .review-theme-menu { position:fixed; margin:0; padding:4px; width:148px; border:1px solid var(--border); border-radius:var(--radius-menu); background:var(--surface); color:var(--text); box-shadow:0 8px 24px rgb(0 0 0 / 18%); }
+    .review-theme-menu button { display:flex; align-items:center; gap:8px; width:100%; height:30px; padding:0 8px; border:0; border-radius:var(--radius-row); background:none; color:var(--text); cursor:pointer; font:inherit; text-align:left; }
+    .review-theme-menu button:hover { background:var(--surface-sunken); }
+    .review-theme-menu button svg { flex:none; color:var(--text-secondary); }
+    .review-theme-menu button .theme-check { margin-left:auto; display:inline-flex; opacity:0; }
+    .review-theme-menu button .theme-check svg { color:var(--accent); }
+    .review-theme-menu button[aria-checked="true"] .theme-check { opacity:1; }
   </style>
+  <style>${REVIEW_STYLES}</style>
 </head>
 <body>
   <main id="review-document" aria-labelledby="review-title">
     ${renderReviewBody(review)}
   </main>
+  <script>(()=>{const media=matchMedia('(prefers-color-scheme: dark)');const labels={system:'System',light:'Light',dark:'Dark'};const trigger=document.querySelector('[data-theme-trigger]');const menu=document.querySelector('[data-theme-menu]');const read=()=>{try{const s=localStorage.getItem('adg-theme');return s==='light'||s==='dark'||s==='system'?s:'system';}catch{return 'system';}};let pref=read();const apply=next=>{pref=next==='light'||next==='dark'||next==='system'?next:'system';const resolved=pref==='system'?(media.matches?'dark':'light'):pref;const d=document.documentElement;d.dataset.themePreference=pref;d.dataset.theme=resolved;d.style.colorScheme=resolved;const text='Theme: '+labels[pref];if(trigger){trigger.setAttribute('aria-label',text);trigger.title=text;}for(const btn of document.querySelectorAll('[data-theme-choice]')){const active=btn.dataset.themeChoice===pref;btn.setAttribute('aria-checked',String(active));if(active&&trigger){const svg=btn.querySelector('svg');if(svg)trigger.replaceChildren(svg.cloneNode(true));}}};apply(pref);media.addEventListener('change',()=>{if(pref==='system')apply('system');});window.addEventListener('storage',e=>{if(e.key==='adg-theme')apply(read());});if(menu&&trigger){const items=[...menu.querySelectorAll('[data-theme-choice]')];const place=()=>{const r=trigger.getBoundingClientRect();menu.style.top=Math.round(r.bottom+6)+'px';menu.style.left=Math.max(8,Math.round(r.right-menu.offsetWidth))+'px';};menu.addEventListener('toggle',e=>{trigger.setAttribute('aria-expanded',String(e.newState==='open'));if(e.newState==='open')place();});window.addEventListener('resize',()=>{if(menu.matches(':popover-open'))place();});menu.addEventListener('click',e=>{const b=e.target.closest('[data-theme-choice]');if(!b)return;try{localStorage.setItem('adg-theme',b.dataset.themeChoice);}catch{}apply(b.dataset.themeChoice);menu.hidePopover();trigger.focus({preventScroll:true});});menu.addEventListener('keydown',e=>{const i=items.indexOf(document.activeElement);const n=e.key==='ArrowDown'?items[i<0?0:(i+1)%items.length]:e.key==='ArrowUp'?items[i<=0?items.length-1:i-1]:e.key==='Home'?items[0]:e.key==='End'?items.at(-1):null;if(!n)return;e.preventDefault();n.focus();});}})();</script>
 </body>
 </html>
 `;

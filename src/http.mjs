@@ -8,7 +8,7 @@ export function directLocal(request) {
 
 const viewerFiles = {
   '/access.css': 'access.css', '/switcher.js': 'switcher.js', '/switcher.css': 'switcher.css', '/instance-actions.js': 'instance-actions.js',
-  '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/auth.js': 'auth.js', '/favicon.svg': 'favicon.svg',
+  '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/auth.js': 'auth.js', '/theme-init.js': 'theme-init.js', '/favicon.svg': 'favicon.svg',
   '/boards.js': 'boards.js', '/assets.js': 'assets.js', '/frame-identity.js': 'frame-identity.js', '/icons.js': 'icons.js', '/layout.js': 'layout.js',
   '/arrangement.js': 'arrangement.js', '/arrangement-worker.js': 'arrangement-worker.js',
   '/relationships.js': 'relationships.js', '/selection.js': 'selection.js', '/style.css': 'style.css', '/tokens.css': 'tokens.css',
@@ -24,7 +24,7 @@ const viewerFiles = {
 };
 export const viewerFile = pathname => isViewPath(pathname) ? 'index.html' : viewerFiles[pathname];
 const hubFiles = {
-  '/': 'hub.html', '/hub.js': 'hub.js', '/auth.js': 'auth.js', '/icons.js': 'icons.js', '/tokens.css': 'tokens.css',
+  '/': 'hub.html', '/hub.js': 'hub.js', '/auth.js': 'auth.js', '/theme-init.js': 'theme-init.js', '/icons.js': 'icons.js', '/tokens.css': 'tokens.css',
   '/hub.css': 'hub.css', '/access.css': 'access.css', '/favicon.svg': 'favicon.svg', '/instance-actions.js': 'instance-actions.js',
 };
 export const hubFile = pathname => hubFiles[pathname];

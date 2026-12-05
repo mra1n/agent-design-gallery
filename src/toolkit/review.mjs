@@ -123,7 +123,7 @@ function selectEntries(model, comparisons, groups, limit, { outliers = true } = 
   return selected;
 }
 
-function buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference = false, maxFrames = defaultHtmlCards) {
+function buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference = false, maxFrames = defaultHtmlCards, themePreference = theme) {
   const comparisons = new Map(data.comparisons.filter(row => row.theme === theme).map(row => [identity(row), row]));
   const allEntries = [...model.sections.added, ...model.sections.changed];
   const embed = format === 'embed';
@@ -147,7 +147,7 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
         previousOrigin: entry.previousSource && locate(row.before), before, after, difference, differentPixels: row.pixels?.differentPixels,
         proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null };
     });
-    const report = { title: model.label, theme, base: model.base.sha, head: model.current.head, currentKind: model.current.kind, counts: model.counts, cards,
+    const report = { title: model.label, theme, themePreference, base: model.base.sha, head: model.current.head, currentKind: model.current.kind, counts: model.counts, cards,
       omitted: allEntries.length - entries.length, unpreviewed,
       groups: data.review.groups, removed: model.sections.removed.map(entry => ({ ...entry, origin: locate(entry, true) })),
       moved: model.movePairs.map(({ before, after }) => ({ before: locate(before, true), after: locate(after) })), failures: model.failures,
@@ -192,7 +192,7 @@ function selectCommitCandidates(runs, limit, { outliers = true } = {}) {
   return selected;
 }
 
-function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format, target, omitDifference = false, maxFrames = defaultHtmlCards) {
+function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format, target, omitDifference = false, maxFrames = defaultHtmlCards, themePreference = theme) {
   const embed = format === 'embed';
   const runs = commitRuns.map(run => {
     const locate = sourceLocator(config, viewer, run.afterConfig);
@@ -256,7 +256,7 @@ function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format
     const unpreviewed = commits.flatMap(item => item.unpreviewed);
     const single = runs.length === 1 ? runs[0].commit : null;
     const report = {
-      title: label, theme, base: single?.parent ?? null, head: single?.sha ?? null,
+      title: label, theme, themePreference, base: single?.parent ?? null, head: single?.sha ?? null,
       currentKind: single ? 'revision' : 'commits', counts, cards,
       omitted: totalEntries - cards.length, unpreviewed,
       commits: embed ? runs.map(run => ({ ...run.commit, changed: run.changed })) : commits,
@@ -351,7 +351,8 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
   const format = values.format ?? 'html';
   const target = format === 'embed' ? (values.target ?? 'antigravity') : undefined;
   const htmlLike = format === 'html' || format === 'embed';
-  const [theme] = resolveThemes(values.theme ?? 'system');
+  const themePreference = values.theme ?? 'system';
+  const [theme] = resolveThemes(themePreference);
   const filename = target === 'codex' ? 'review-codex-embed.html' : target ? 'review-embed.html' : `review.${format}`;
   const destination = path.resolve(config.root, values.out ?? path.join(config.output, filename));
   let viewer = null, localUrl = null;
@@ -405,7 +406,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
           })),
         }, theme, temporary);
       } else {
-        const html = buildCommitsHtmlReview(runs, label, theme, viewer, config, format, target, omitDifference, maxFrames);
+        const html = buildCommitsHtmlReview(runs, label, theme, viewer, config, format, target, omitDifference, maxFrames, themePreference);
         if (format === 'html') unpreviewed = html.unpreviewed;
         await writeFile(temporary, html.document);
       }
@@ -470,7 +471,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
       const designDirs = { before: relative(baseConfig, baseConfig.design), after: relative(afterConfig, afterConfig.design) };
       await renderReviewSheet(browser, model, theme, temporary, data.comparisons, designDirs);
     } else {
-      const html = buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference, maxFrames);
+      const html = buildHtmlReview(model, data, built, theme, locate, format, target, omitDifference, maxFrames, themePreference);
       if (format === 'html') unpreviewed = html.unpreviewed;
       await writeFile(temporary, html.document);
     }

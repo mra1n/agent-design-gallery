@@ -30,7 +30,7 @@ export async function startHub({ port = 4310, stateDirectory = defaultStateDirec
       const stopRoute = url.pathname.match(/^\/api\/instances\/([A-Za-z0-9_-]+)\/stop$/);
       const route = projectRoute ?? instanceRoute;
       const publicFile = read && (route ? viewerFile(route[2] ?? '/') : hubFile(url.pathname));
-      if (publicFile && (!instanceRoute || ['switcher.js', 'switcher.css', 'instance-actions.js'].includes(publicFile))) {
+      if (publicFile && (!instanceRoute || ['switcher.js', 'switcher.css', 'instance-actions.js', 'theme-init.js'].includes(publicFile))) {
         if (route && !route[2]) { response.writeHead(302, { Location: `${url.pathname}/${url.search}` }); response.end(); return; }
         return await shell(request, response, publicFile, projectRoute && `/p/${projectRoute[1]}/`);
       }

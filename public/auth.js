@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 const storageKey = 'adg-key';
 let unauthorized = false;
+let unauthorizedMedia = null;
 
 function extractKey(raw) {
   const value = String(raw ?? '').trim();
@@ -28,12 +29,24 @@ function captureKey() {
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 }
 export function isUnauthorized() { return unauthorized; }
+function syncUnauthorizedTheme() {
+  let saved = null;
+  try { saved = window.localStorage.getItem('adg-theme'); } catch {}
+  const preference = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+  const resolved = preference === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : preference;
+  document.documentElement.dataset.themePreference = preference;
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.style.colorScheme = resolved;
+}
 function showUnauthorized() {
   if (unauthorized) return;
   unauthorized = true;
-  const theme = window.localStorage.getItem('adg-theme');
-  document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
-    ? theme : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  syncUnauthorizedTheme();
+  unauthorizedMedia = window.matchMedia('(prefers-color-scheme: dark)');
+  unauthorizedMedia.addEventListener('change', syncUnauthorizedTheme);
+  window.addEventListener('storage', event => { if (event.key === 'adg-theme') syncUnauthorizedTheme(); });
   document.documentElement.dataset.adgUnauthorized = 'true';
   const gallery = document.querySelector('.gallery');
   if (gallery) gallery.hidden = true;

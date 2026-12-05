@@ -12,6 +12,9 @@
   font: 13px/1.35 var(--embed-font);
   container-type: inline-size;
 }
+#embed-root[data-theme-preference="light"] { color-scheme: light; }
+#embed-root[data-theme-preference="dark"] { color-scheme: dark; }
+#embed-root[data-theme-preference="system"] { color-scheme: light dark; }
 
 #embed-root *, #embed-root *::before, #embed-root *::after { box-sizing: border-box; }
 #embed-root [hidden] { display: none !important; }
@@ -28,7 +31,7 @@
 #embed-root button {
   display: grid;
   place-items: center;
-  width: 27px;
+  width: 26px;
   height: 26px;
   padding: 0;
   border: 1px solid transparent;
@@ -38,11 +41,43 @@
   cursor: pointer;
 }
 #embed-root button:hover { color: var(--embed-text); background: var(--embed-sunken); }
-#embed-root button[aria-pressed="true"] {
+#embed-root button[aria-pressed="true"],
+#embed-root button[aria-expanded="true"] {
   background: var(--embed-surface);
   color: var(--embed-text);
   border-color: var(--embed-border);
 }
+#embed-root .theme-picker { position: relative; }
+#embed-root .theme-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 136px;
+  padding: 4px;
+  border: 1px solid var(--embed-border);
+  border-radius: 8px;
+  background: var(--embed-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+#embed-root .theme-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--embed-text);
+  font-size: 12px;
+  text-align: left;
+}
+#embed-root .theme-menu button svg { width: 14px; height: 14px; flex: none; color: var(--embed-secondary); }
+#embed-root .theme-menu button .theme-check { margin-left: auto; display: inline-flex; opacity: 0; }
+#embed-root .theme-menu button .theme-check svg { color: var(--embed-text); }
+#embed-root .theme-menu button[aria-checked="true"] .theme-check { opacity: 1; }
 #embed-root button:disabled { cursor: wait; opacity: 0.6; }
 #embed-root button svg { display: block; width: 15px; height: 15px; }
 #embed-root .cards { display: grid; gap: 6px; }
@@ -151,5 +186,6 @@
 }
 @media (pointer: coarse) {
   #embed-root button { width: 44px; height: 44px; }
+  #embed-root .theme-menu button { width: 100%; height: 36px; }
   #embed-root :is(.well, .curtain-images) { min-height: 44px; }
 }
