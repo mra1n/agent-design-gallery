@@ -306,18 +306,18 @@ function dedupeCaptureExemptions(list) {
   return out;
 }
 
-async function evaluateComparison(config, { base, head, theme, stateDirectory, format, omitDifference, livePreview, scale, exact, sharedBrowser }) {
+async function evaluateComparison(config, { base, head, sources = [], theme, stateDirectory, format, omitDifference, livePreview, scale, exact, sharedBrowser }) {
   const options = {
     base, ...(head ? { head } : {}), theme, impacted: true, expressiveReview: true, json: true, 'state-dir': stateDirectory,
     scale: scale ?? (livePreview ? 1 : 2), partScale: scale ?? 2, confirmRounding: livePreview && scale === undefined,
   };
   let model, built, baseConfig, afterConfig;
-  const { data, warnings } = await withImpacted(config, [], options, 'diff', async session => {
+  const { data, warnings } = await withImpacted(config, sources, options, 'diff', async session => {
     baseConfig = session.diffInputs.before.config;
     afterConfig = session.diffInputs.after.config;
     let result;
     try {
-      result = await diff(config, [], options, {
+      result = await diff(config, sources, options, {
         session, sharedBrowser, reviewFormat: format, omitDifference, livePreview,
         observe: exact ? null : observeUnchanged(session),
         onBuilt: value => { built = value; },
@@ -342,11 +342,11 @@ async function evaluateComparison(config, { base, head, theme, stateDirectory, f
   return { model, data, built, baseConfig, afterConfig, warnings };
 }
 
-export function review(config, values, { log = console.log, stateDirectory, launchBrowser = launch } = {}) {
-  return withReviewBrowser(launchBrowser, sharedBrowser => runReview(config, values, { log, stateDirectory, sharedBrowser }));
+export function review(config, values, { log = console.log, stateDirectory, launchBrowser = launch, sources = [] } = {}) {
+  return withReviewBrowser(launchBrowser, sharedBrowser => runReview(config, values, { log, stateDirectory, sharedBrowser, sources }));
 }
 
-async function runReview(config, values, { log, stateDirectory, sharedBrowser }) {
+async function runReview(config, values, { log, stateDirectory, sharedBrowser, sources = [] }) {
   const started = performance.now();
   const format = values.format ?? 'html';
   const target = format === 'embed' ? (values.target ?? 'antigravity') : undefined;
@@ -366,7 +366,7 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser })
   const omitDifference = Boolean(values['no-difference']);
   const livePreview = !values.exact && (format === 'embed' || (format === 'html' && omitDifference));
   const maxFrames = values['max-frames'] === undefined ? defaultHtmlCards : Number(values['max-frames']);
-  const common = { theme, stateDirectory, format, omitDifference, livePreview, scale: values.scale, exact: values.exact, sharedBrowser };
+  const common = { sources, theme, stateDirectory, format, omitDifference, livePreview, scale: values.scale, exact: values.exact, sharedBrowser };
 
   if (values.commit?.length) {
     const resolved = [];

@@ -126,7 +126,7 @@ export async function loadConfig(cwd = process.cwd(), { checkVersion = true, dis
   if (config.check?.compareFixtures !== undefined && ![false, 'warn', 'error'].includes(config.check.compareFixtures)) throw new CliError('CONFIG_INVALID', 'Set check.compareFixtures to false, "warn" or "error" in adg.config.mjs');
   const compare = { port: 5188, viewport: '1280x800', ...config.compare };
   viewport(compare.viewport);
-  if (!Number.isInteger(compare.port) || compare.port < 1 || compare.port > 65535) throw new CliError('CONFIG_INVALID', 'Set compare.port to an integer from 1 to 65535 in adg.config.mjs');
+  if (!Number.isInteger(compare.port) || compare.port < 0 || compare.port > 65535) throw new CliError('CONFIG_INVALID', 'Set compare.port to an integer from 0 to 65535 in adg.config.mjs');
   for (const key of ['start', 'fixture', 'ready', 'texts']) if (compare[key] !== undefined && typeof compare[key] !== 'function') throw new CliError('CONFIG_INVALID', `Set compare.${key} to a function in adg.config.mjs`);
   if (compare.block !== undefined && (!Array.isArray(compare.block) || compare.block.some(value => typeof value !== 'string'))) throw new CliError('CONFIG_INVALID', 'Set compare.block to an array of request patterns in adg.config.mjs');
   if (config.check?.archMaxEdges !== undefined && (!Number.isInteger(config.check.archMaxEdges) || config.check.archMaxEdges < 0)) throw new CliError('CONFIG_INVALID', 'Set check.archMaxEdges to a non-negative integer in adg.config.mjs');

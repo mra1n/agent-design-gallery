@@ -12,7 +12,9 @@ export const impactRowKey = (row, theme) => JSON.stringify([row.source, row.fram
 export async function withImpacted(config, args, options, command, work) {
   const themes = resolveThemes(options.theme);
   options = { ...options, theme: themes.length === 2 ? 'both' : themes[0] };
-  if (typeof options.base !== 'string' || !options.base.trim() || options.frame === '') throw new CliError('USAGE_INVALID', 'Choose --impacted --base=<rev> and a valid frame/theme selection.');
+  const frameFilter = options.frame === undefined ? null
+    : [...new Set((Array.isArray(options.frame) ? options.frame : [options.frame]).filter(v => v !== undefined))];
+  if (typeof options.base !== 'string' || !options.base.trim() || frameFilter?.some(name => typeof name !== 'string' || !name.trim())) throw new CliError('USAGE_INVALID', 'Choose --impacted --base=<rev> and a valid frame/theme selection.');
   let outcome, failure, selection, workMs = 0;
   const warnings = [];
   function discardProofs() {
@@ -24,21 +26,22 @@ export async function withImpacted(config, args, options, command, work) {
     if (outcome?.data && 'verdict' in outcome.data) outcome.data.verdict = null;
   }
   try {
-    const plan = await impact(config, { base: options.base, head: options.head, openRevision: options.openRevision, temporaryDirectory: options.temporaryDirectory, json: true, 'state-dir': options['state-dir'], 'out-dir': options['out-dir'], explain: options.explain }, {
+    const plan = await impact(config, { base: options.base, head: options.head, openRevision: options.openRevision, temporaryDirectory: options.temporaryDirectory, json: true, 'state-dir': options['state-dir'], 'out-dir': options['out-dir'], explain: options.explain, ...(args.length ? { restrictSources: args } : {}) }, {
+      verifyAfterConsume: command !== 'compare',
       consume: async session => {
         const { rows, views, assessments, inputs, data } = session;
         const sources = await selectedSources(views[1].config, views[0].config, views[1].config.root,
           new Set([...rows.map(row => row.source), ...data.failures.map(failure => failure.source)]), args);
         const failures = data.failures.filter(failure => sources.includes(failure.source));
-        const chosen = rows.filter(row => sources.includes(row.source) && (options.frame === undefined || row.frame === options.frame));
-        if (options.frame !== undefined && !chosen.length && !failures.length) {
-          throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${options.frame}; choose a frame present on either side.`);
+        const chosen = rows.filter(row => sources.includes(row.source) && (!frameFilter || frameFilter.includes(row.frame)));
+        if (frameFilter && !chosen.length && !failures.length) {
+          throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${frameFilter[0]}; choose a frame present on either side.`);
         }
         const universe = command === 'render' ? themes : ['light', 'dark'];
         const exclusions = { source_filter: 0, frame_filter: 0, theme_filter: 0, hypothetical_input: 0, not_checked: 0 };
         for (const row of rows) for (const theme of universe) {
           if (!sources.includes(row.source)) exclusions.source_filter++;
-          else if (options.frame !== undefined && row.frame !== options.frame) exclusions.frame_filter++;
+          else if (frameFilter && !frameFilter.includes(row.frame)) exclusions.frame_filter++;
           else if (!themes.includes(theme)) exclusions.theme_filter++;
         }
         selection = { query: data.query, facts: data.facts, frames: groupImpactFrames(data.frames.filter(frame => chosen.some(row => row.source === frame.ref.source && row.frame === frame.ref.frame))
@@ -73,7 +76,7 @@ export async function withImpacted(config, args, options, command, work) {
           const deleted = command === 'render' ? coverage.deletedRows : 0;
           coverage.uncoveredRows = Math.max(0, coverage.expectedRows - coverage.renderedRows - coverage.provenRows - deleted);
           const themeRestricted = command !== 'render' && themes.length !== 2;
-          coverage.scope = failures.length ? 'partial' : !coverage.expectedRows ? 'empty' : coverage.uncoveredRows || args.length || options.frame !== undefined || themeRestricted ? 'partial' : 'full';
+          coverage.scope = failures.length ? 'partial' : !coverage.expectedRows ? 'empty' : coverage.uncoveredRows || args.length || frameFilter !== null || themeRestricted ? 'partial' : 'full';
           coverage.basis = command === 'check' || command === 'compare' ? 'selected' : coverage.renderedRows ? coverage.provenRows ? 'rendered_and_proven' : 'rendered' : coverage.provenRows ? 'proven' : 'selected';
           data.impact = selection;
         };
@@ -86,7 +89,7 @@ export async function withImpacted(config, args, options, command, work) {
             change[side] === null ? null : path.posix.relative(inputs.projectPrefix || '.', change[side])]))),
           close: async () => {},
           buildFrames: async ({ browser, deferParts }) => inputs.session.buildFrames({ browser, deferParts, materialized: views.map(view => view.built), failures,
-            frame: options.frame, sources: [...new Set(chosen.filter(row => themes.some(theme => scheduled(row, theme))).map(row => row.source))] }) };
+            frame: frameFilter?.length === 1 ? frameFilter[0] : undefined, sources: [...new Set(chosen.filter(row => themes.some(theme => scheduled(row, theme))).map(row => row.source))] }) };
         const workStarted = performance.now();
         try { outcome = await work(session); } catch (cause) { failure = cause; outcome = { data: cause.data, warnings: cause.warnings ?? [] }; }
         workMs = performance.now() - workStarted;

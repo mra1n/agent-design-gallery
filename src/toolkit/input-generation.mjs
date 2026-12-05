@@ -29,12 +29,12 @@ export async function inputBytes(file) {
   try { return await readFile(file); } catch (error) { if (['ENOENT','ENOTDIR'].includes(error.code)) return null; throw error; }
 }
 
-export async function verifyInputGeneration({ tracked, views, inputs, verifyConfig=!!inputs, code='IMPACT_INPUT_CHANGED' }) {
+export async function verifyInputGeneration({ tracked, views, inputs, verifyConfig=!!inputs, scoped=false, filterChangePath=null, code='IMPACT_INPUT_CHANGED' }) {
   const fail = message => { throw new CliError(code,message); };
   const verifyTracked=async()=>{for(const [file,expected] of tracked)if(trackedHash(await inputBytes(file))!==expected)fail(`Input changed during query: ${file}.`);};
   await verifyTracked();
   for(const view of views){
-    await view.index.verifyInputs();
+    await view.index.verifyInputs({ scoped });
     if(verifyConfig){
       let resolved;
       try {resolved=await loadConfig(view.config.root,{discover:false,fresh:true});}
@@ -45,7 +45,7 @@ export async function verifyInputGeneration({ tracked, views, inputs, verifyConf
       if(canonicalBytes(names)!==canonicalBytes([...view.configInputs].sort()))fail('Configuration dependency inventory changed during query.');
     }
   }
-  await verifyTracked();await inputs?.verifyChanges();
+  await verifyTracked();await inputs?.verifyChanges(filterChangePath);
 }
 
 export async function liveDependencies(views,temporaryDirectory) {

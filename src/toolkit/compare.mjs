@@ -4,13 +4,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { launch, loadFrame } from './browser.mjs';
 import { implementationTexts } from './document.mjs';
 import { matchTexts, textDelta } from './text.mjs';
-import { selectSources, relative } from './project.mjs';
+import { selectSources, relative, isStudySource } from './project.mjs';
 import { buildSource } from './build.mjs';
 import { viewport } from './config.mjs';
 import { CliError, classifyError } from '../cli-output.mjs';
 import { commandFailure, cleanup, emptySelection } from './results.mjs';
 import { withImpacted } from './impact-selection.mjs';
-import { compareFixtureUrl } from './compare-fixture.mjs';
+import { compareFixtureUrl, validateCompareFixture } from './compare-fixture.mjs';
 
 function compareReport(asset, frame, fixture, design, implementation) {
   const { pairs, missing, extra } = matchTexts(design.texts, implementation.texts);
@@ -113,7 +113,7 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
     const fixtureName = options.fixture ?? definition.fixture;
     if (!fixtureName) throw new CliError('CONFIG_INVALID', 'Frame needs a fixture; supply --fixture or Frame fixture');
     const fixture = await adapterCall(adapter, 'fixture', fixtureName);
-    const url = compareFixtureUrl(adapter, fixture);
+    validateCompareFixture(adapter, fixture);
     // Why: Fresh browser context per capture prevents Chromium image resampling state from leaking across frames and altering PNG bytes.
     sheet = await browser.newPage({colorScheme:fixture.theme,locale:fixture.locale,timezoneId:fixture.timezone,reducedMotion:'reduce'});
     const frameBox = await loadFrame(sheet,definition,fixture.theme);
@@ -122,7 +122,8 @@ async function compareFrame(config, file, definition, options, data, { ensureBro
     const origin = (settings.origin ?? '0 0').trim().split(/\s+/).map(Number);
     if (settings.page && (origin.length !== 2 || !origin.every(Number.isFinite) || origin.some(n=>n<0) || origin[0]+frameBox.width>size.width || origin[1]+frameBox.height>size.height)) throw new CliError('CONFIG_INVALID', 'Frame does not fit capture viewport; fix origin or viewport');
     if (!settings.page && !settings.region && !settings.selector) throw new CliError('CONFIG_INVALID', 'Frame needs capture; supply --page, --region or --selector');
-    await ensureServer();
+    const serverBinding = await ensureServer();
+    const url = compareFixtureUrl(adapter, fixture, serverBinding);
     await sheet.emulateMedia({ colorScheme: fixture.theme, reducedMotion: 'reduce' });
     await sheet.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), fixture.theme);
     design = await sheet.locator('[data-adg-frame] > :first-child').evaluate(implementationTexts);
@@ -212,32 +213,62 @@ export async function compare(config, args = [], options = {}, { launchBrowser =
     compare(config, args, options, { launchBrowser, clock, log, session: selected }));
   const data = {project:config.root, complete:false, impact:session?.selection ?? null, all:!!options.all, comparisons:[], skipped:[], summary:{frames:0,matched:0,offsets:0,missing:0,extra:0}, indexPath:null, summaryPath:null};
   const warnings = [], reports = [];
-  let browser, stop, started = false, primary;
+  let browser, stop, started = false, serverBinding = { port: config.compare?.port }, primary;
   const ensureBrowser = async () => {
     if (!browser) browser = await launchBrowser();
     return browser;
   };
   const ensureServer = async () => {
-    if (started || !config.compare?.start) return;
+    if (started || !config.compare?.start) return serverBinding;
     started = true;
-    stop = await adapterCall(config.compare, 'start', { port: config.compare.port, root: config.root });
-    if (typeof stop !== 'function') throw new CliError('CONFIG_INVALID', 'compare.start must return a stop function; fix adg.config.mjs');
+    const handle = await adapterCall(config.compare, 'start', { port: config.compare.port, root: config.root });
+    if (typeof handle === 'function') {
+      stop = handle;
+      serverBinding = { port: config.compare.port };
+      return serverBinding;
+    }
+    if (!handle || typeof handle !== 'object' || typeof handle.stop !== 'function') {
+      throw new CliError('CONFIG_INVALID', 'compare.start must return a stop function or { stop, port?, url? }; fix adg.config.mjs');
+    }
+    stop = handle.stop;
+    if (handle.url !== undefined) {
+      let parsed;
+      try { parsed = new URL(handle.url); } catch { parsed = null; }
+      if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+        throw new CliError('CONFIG_INVALID', 'compare.start url must be a valid HTTP or HTTPS URL; fix adg.config.mjs');
+      }
+      serverBinding = { origin: parsed.href, port: handle.port ?? (parsed.port ? Number(parsed.port) : undefined) };
+      return serverBinding;
+    }
+    if (handle.port !== undefined && (!Number.isInteger(handle.port) || handle.port < 1 || handle.port > 65535)) {
+      throw new CliError('CONFIG_INVALID', 'compare.start port must be an integer from 1 to 65535; fix adg.config.mjs');
+    }
+    serverBinding = { port: handle.port ?? config.compare.port };
+    return serverBinding;
   };
   try {
-    const batch = !!options.all || !!session;
+    const requestedFrames = options.frame === undefined ? null
+      : [...new Set((Array.isArray(options.frame) ? options.frame : [options.frame]).filter(v => v !== undefined))];
+    if (requestedFrames?.some(name => typeof name !== 'string' || !name.trim())) {
+      throw new CliError('USAGE_INVALID', 'Choose a non-empty --frame name.');
+    }
+    const multiFrame = requestedFrames !== null && requestedFrames.length > 1;
+    const batch = !!options.all || !!session || multiFrame;
     const activeFrames = session
       ? new Set(session.chosen.filter(row => row.after && session.themes.some(theme => session.scheduled(row, theme))).map(row => JSON.stringify([row.source, row.frame])))
       : null;
     const files = session
       ? session.sources.filter(source => !source.endsWith('.mmd')).map(source => path.join(config.root, source)).filter(existsSync)
       : selectSources(config, args);
+    const matchedRequested = new Set();
     for (const file of files) {
       const sourceRel = relative(config, file);
       const built = session?.views[1].built.get(sourceRel) ?? await buildSource(config, file, { allowLegacy: false });
-      const frames = options.frame !== undefined
-        ? built.frames.filter(frame => frame.name === options.frame)
+      const frames = requestedFrames !== null
+        ? built.frames.filter(frame => requestedFrames.includes(frame.name))
         : built.frames;
-      if (!batch && !frames.length) throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${options.frame}; choose a declared frame`);
+      for (const frame of frames) matchedRequested.add(frame.name);
+      if (!batch && requestedFrames && !frames.length) throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${requestedFrames[0]}; choose a declared frame`);
       for (const frame of frames) {
         if (activeFrames && !activeFrames.has(JSON.stringify([sourceRel, frame.name]))) continue;
         if (batch && !frame.fixture) {
@@ -245,12 +276,24 @@ export async function compare(config, args = [], options = {}, { launchBrowser =
           if (!warnings.some(warning => warning.code === 'COMPARE_FRAMES_SKIPPED')) warnings.push({code:'COMPARE_FRAMES_SKIPPED',message:'Frames without fixtures were skipped.',next:[]});
           continue;
         }
-        const frameOptions = batch ? { frame: frame.name, 'no-screenshots': options['no-screenshots'] } : options;
+        const frameOptions = batch ? { frame: frame.name, 'no-screenshots': options['no-screenshots'] } : { ...options, frame: frame.name };
         reports.push(await compareFrame(config,file,frame,frameOptions,data,{ensureBrowser,ensureServer,clock,log}));
         if (!data.comparisons.at(-1).settled) throw new CliError('COMPARE_UNSETTLED', 'Comparison text boxes did not settle within 5 seconds.', {humanReported:true});
       }
     }
-    if (options.all || (options.impacted && reports.length)) {
+    if (multiFrame && !session) {
+      const missingFrame = requestedFrames.find(name => !matchedRequested.has(name));
+      if (missingFrame) throw new CliError('FRAME_NOT_FOUND', `Unknown frame ${missingFrame}; choose a declared frame`);
+    }
+    if (data.skipped.length && !data.comparisons.length &&
+        data.skipped.every(item => isStudySource(path.relative(config.design, path.join(config.root, item.source)).split(path.sep).join('/')))) {
+      const warning = warnings.find(item => item.code === 'COMPARE_FRAMES_SKIPPED');
+      if (warning) {
+        warning.message = 'Study frames under studies/ have no runtime compare fixtures; verify them with adg render --theme=both and adg review.';
+        warning.next = [{ argv: ['adg', 'render', '--theme=both', '--json'], reason: 'Render study frames in both themes for visual comparison.' }];
+      }
+    }
+    if (options.all || ((options.impacted || multiFrame) && reports.length)) {
       const target=path.join(config.output,'compare'); mkdirSync(target,{recursive:true});
       writeFileSync(path.join(target,'summary.json'),JSON.stringify(reports,null,2)+'\n');
       data.summaryPath = path.join(target,'summary.json');

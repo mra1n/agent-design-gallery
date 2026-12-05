@@ -29,10 +29,18 @@ export async function prepareImpactInputs(config, values) {
       head: head?.sha ?? await currentHead(base.base),
       warnings: base.warnings,
       translate: base.translateDiagnostic,
-      async verifyChanges() {
+      async verifyChanges(filterPath = null) {
         if (head) return;
-        const current = (await revisionChanges(base.base)).filter(change => [change.before, change.after].some(name => name !== null && !excluded(name)));
-        if (JSON.stringify(current) !== JSON.stringify(changes)) throw new CliError('IMPACT_INPUT_CHANGED', 'Git input inventory changed during query.');
+        const match = change => [change.before, change.after].some(name => name !== null && !excluded(name) && (!filterPath || filterPath(name)));
+        const expected = changes.filter(match);
+        const current = (await revisionChanges(base.base)).filter(match);
+        if (JSON.stringify(current) !== JSON.stringify(expected)) {
+          const describe = list => new Set(list.flatMap(change => [change.before, change.after].filter(Boolean).map(name => `${change.status}:${name}`)));
+          const beforeSet = describe(expected), afterSet = describe(current);
+          const diffNames = [...new Set([...[...afterSet].filter(key => !beforeSet.has(key)), ...[...beforeSet].filter(key => !afterSet.has(key))].map(key => key.slice(key.indexOf(':') + 1)))].sort();
+          const detail = diffNames.length ? `: ${diffNames.slice(0, 5).join(', ')}${diffNames.length > 5 ? ` (+${diffNames.length - 5} more)` : ''}` : '';
+          throw new CliError('IMPACT_INPUT_CHANGED', `Git input inventory changed during query${detail}.`);
+        }
       },
       close: base.close,
     };

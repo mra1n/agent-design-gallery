@@ -207,10 +207,12 @@ export async function openProjectIndex(config, { stateDirectory = defaultStateDi
       while (entries.size > 128) entries.delete(entries.keys().next().value);
       await shards.put(key, [...entries]); return value;
     },
-    async verifyInputs() {
-      if (JSON.stringify(discoverProject(config)) !== JSON.stringify(inventory)) throw new CliError('OWNER_INDEX_CHANGED', 'Design source inventory changed during query.');
-      if (resolution && JSON.stringify(await resolutionFiles(config, artifactDirectory)) !== JSON.stringify(resolution)) throw new CliError('OWNER_INDEX_CHANGED', 'Design resolution inventory changed during query.');
-      if (context && (await buildContext()).identity !== context) throw new CliError('OWNER_INDEX_CHANGED', 'Build environment changed during query.');
+    async verifyInputs({ scoped = false } = {}) {
+      if (!scoped) {
+        if (JSON.stringify(discoverProject(config)) !== JSON.stringify(inventory)) throw new CliError('OWNER_INDEX_CHANGED', 'Design source inventory changed during query.');
+        if (resolution && JSON.stringify(await resolutionFiles(config, artifactDirectory)) !== JSON.stringify(resolution)) throw new CliError('OWNER_INDEX_CHANGED', 'Design resolution inventory changed during query.');
+        if (context && (await buildContext()).identity !== context) throw new CliError('OWNER_INDEX_CHANGED', 'Build environment changed during query.');
+      }
       const results = await Promise.all([...observedInputs].map(async ([name, hash]) => [name, hash, await hashFile(path.resolve(physicalDesign, name))]));
       for (const [name, expected, actual] of results) {
         if (expected !== actual) throw new CliError('OWNER_INDEX_CHANGED', `Design dependency changed during query: ${name}.`);

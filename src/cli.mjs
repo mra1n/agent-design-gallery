@@ -18,9 +18,9 @@ const usage = {
   root: 'add <dir> [--depth=2] | remove <dir> | list | scan [dir] [--state-dir=<path>]',
   motion: '[--css | --coverage [--json] | --json]',
   migrate: '[project]', init: '', check: '[source...] [--transitions] [--read-only] [--source-only] [--motion-only] [--motion-details] [--impacted --base=<rev> [--frame=<name>] [--theme=both|light|dark|system] [--state-dir=<path>] [--explain]]', render: '[source...] [--frame=<name>] [--theme=system|light|dark|both] [--scale=2] [--out-dir=<path>] [--json] [--base=<rev>] [--impacted [--state-dir=<path>] [--explain]]',
-  compare: '<source> --frame=<name> [--fixture=<name>] [--region=<name> | --selector=<css> | --page] [--origin="<x> <y>"] [--click=<name>...] [--viewport=<w>x<h>] [--no-screenshots] | [source...] --all [--no-screenshots] | [source...] --impacted --base=<rev> [--frame=<name>] [--no-screenshots] [--state-dir=<path>] [--explain]',
+  compare: '<source> --frame=<name>... [--fixture=<name>] [--region=<name> | --selector=<css> | --page] [--origin="<x> <y>"] [--click=<name>...] [--viewport=<w>x<h>] [--no-screenshots] | [source...] --all [--no-screenshots] | [source...] --impacted --base=<rev> [--frame=<name>...] [--no-screenshots] [--state-dir=<path>] [--explain]',
   diff: '[source...] --base=<rev> [--frame=<name>] [--theme=both|light|dark|system] [--scale=2] [--out-dir=<path>] [--json] [--impacted [--state-dir=<path>] [--explain]]',
-  review: '(--base=<rev> [--head=<rev>] | --commit=<rev>...) [--format=html|png|embed] [--target=codex|antigravity] [--theme=system|light|dark] [--out=<file>] [--viewer-url=<project-url>] [--no-difference] [--max-frames=<n>] [--scale=<n>] [--exact] [--json]',
+  review: '[source...] (--base=<rev> [--head=<rev>] | --commit=<rev>...) [--format=html|png|embed] [--target=codex|antigravity] [--theme=system|light|dark] [--out=<file>] [--viewer-url=<project-url>] [--no-difference] [--max-frames=<n>] [--scale=<n>] [--exact] [--json]',
   owner: '[--transitions] (--transition=<id> | --file=<path|directory|glob> [--line=<n>] [--symbol=<name>] | --text=<text> [--contains] [--locale=<tag>] | --color=<css> | --token=<name> | --part=<source>[#<Export>]) [--theme=both|light|dark|system] [--state-dir=<path>] [--json]',
   inspect: '[--transition=<id> [--explain] | <source> --frame=<name> --transitions] [source] [--frame=<name>] [--theme=both|light|dark|system] [--part=<source>#<Export> | --element=<id> | --text=<text> [--contains]] [--depth=<n|all>] [--fields=<groups>] [--wrappers=semantic|all] [--expand] [--state-dir=<path>] [--json]',
   impact: '[--transitions] (--source=<path>... [--part=<name>] | --token=<name>... | --file=<path|directory|glob> [--line=<n>] [--symbol=<name>] | --base=<rev> [--head=<rev>]) [--theme=both|light|dark|system] [--explain] [--state-dir=<path>] [--json]',
@@ -85,7 +85,7 @@ function parseCli(args, env = process.env) {
     options.explain = { type: 'boolean' };
     for (const name of ['source', 'token']) options[name].multiple = true;
   }
-  if (command === 'compare') { options.all = { type: 'boolean' }; options.page = { type: 'boolean' }; }
+  if (command === 'compare') { options.all = { type: 'boolean' }; options.page = { type: 'boolean' }; options.frame = { type: 'string', multiple: true }; }
   if (command === 'compare') options.click = { type: 'string', multiple: true };
   let parsed;
   try { parsed = parseArgs({ args: explicit ? args.slice(1) : args, options, allowPositionals: true, tokens: ['owner','impact','inspect'].includes(command) }); }
@@ -111,7 +111,7 @@ function parseCli(args, env = process.env) {
         (hasBase && !values.base.trim()) ||
         (hasHead && (!hasBase || !values.head.trim())) ||
         commits.some(value => !value.trim());
-      if (positionals.length || modeInvalid ||
+      if (modeInvalid ||
           !['html', 'png', 'embed'].includes(format) ||
           (values.theme !== undefined && !['system', 'light', 'dark'].includes(values.theme)) ||
           (values.out !== undefined && !values.out.toLowerCase().endsWith(extension)) || values['viewer-url'] === '') {
@@ -341,7 +341,7 @@ async function dispatch({ command, values, positionals }, cwd, output, serviceOp
   if (command === 'init') return { data: (await import('./toolkit/project.mjs')).init(config, output.log) };
   if (command === 'compare') return (await import('./toolkit/compare.mjs')).compare(config, positionals, values, {log:output.log});
   if (command === 'diff') return (await import('./toolkit/diff.mjs')).diff(config, positionals, values, { log: output.log });
-  if (command === 'review') return (await import('./toolkit/review.mjs')).review(config, values, { log: output.log });
+  if (command === 'review') return (await import('./toolkit/review.mjs')).review(config, values, { log: output.log, sources: positionals });
   const toolkit = await import('./toolkit/commands.mjs');
   return command === 'check' ? toolkit.check(config, positionals, values, output.log, output.progress) : toolkit.render(config, positionals, values, output.log);
 }

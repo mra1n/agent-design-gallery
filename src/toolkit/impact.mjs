@@ -5,7 +5,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { CliError, nextActions } from '../cli-output.mjs';
 import { openProjectIndex } from './project-index.mjs';
 import { prepareImpactInputs, configInputFiles } from './impact-inputs.mjs';
-import { matchDiffFrames, sourceFailure } from './diff-inputs.mjs';
+import { matchDiffFrames, selectedSources, sourceFailure } from './diff-inputs.mjs';
 import { selectSources, relative } from './project.mjs';
 import { loadImplementationMap, implementationFiles } from './implementation-map.mjs';
 import { normalizeFileQuery, implementationScope } from './implementation-query.mjs';
@@ -43,17 +43,18 @@ function mappingBuild(facts) {
     owners: frame.parts.map(part => ({ source: part.source, export: part.part })) })) };
 }
 
-export async function impact(config, values, { log = console.log, openIndex = openProjectIndex, prepareInputs = prepareImpactInputs, consume, tolerateSourceFailures = false } = {}) {
+export async function impact(config, values, { log = console.log, openIndex = openProjectIndex, prepareInputs = prepareImpactInputs, consume, tolerateSourceFailures = false, verifyAfterConsume = true } = {}) {
   const started = performance.now(), themes = themesFor(values);
   const timings = { prepareMs: 0, indexMs: 0, materializeMs: 0, proofMs: 0, queryMs: 0, generationMs: 0, totalMs: 0 };
   const timed = async (name, work) => { const start = performance.now(); try { return await work(); } finally { timings[name] += performance.now() - start; } };
-  let inputs, data, primary;
+  let inputs, data, primary, restrictedSources = null, scopedChangePaths = null, consumed = false;
   const views = [], warnings = [], tracked = new Map();
   async function track(file) { if (!tracked.has(file)) tracked.set(file, trackedHash(await bytes(file))); }
   const warn = (code, message, next = []) => { if (!warnings.some(warning => warning.code === code)) warnings.push({ code, message, next }); };
   const checkNext = reason => [{ argv: ['adg', 'check', '--read-only', '--json'], reason }];
   const verifyGeneration=async()=>{
-    await verifyInputGeneration({tracked,views,inputs});
+    const filterChangePath = scopedChangePaths ? name => scopedChangePaths.has(name) : null;
+    await verifyInputGeneration({tracked,views,inputs,scoped:!!restrictedSources,filterChangePath});
     for(const v of views)if(v.motion && JSON.stringify(v.motion.files)!==JSON.stringify(motionFiles(v.config).map(f=>relative(v.config,f))))
       throw new CliError('IMPACT_INPUT_CHANGED','Motion sidecar inventory changed during query.');
   };
@@ -77,7 +78,11 @@ export async function impact(config, values, { log = console.log, openIndex = op
         renderRows: 0, provenRows: 0, unassessedRows: 0, proofComplete: false,
         tokenScan: { reachableRows: 0, fullSheetRows: 0, fallbackReasons: [] } }, timings };
 
-    if (inputs && !inputs.after.revision) for (const change of inputs.changes) {
+    if (inputs && values.restrictSources?.length) {
+      const union = new Set([...inputs.session.before.sources.keys(), ...inputs.session.after.sources.keys()]);
+      restrictedSources = new Set(await selectedSources(inputs.after.config, inputs.before.config, inputs.after.config.root, union, values.restrictSources));
+    }
+    if (inputs && !inputs.after.revision && !restrictedSources) for (const change of inputs.changes) {
       for (const name of [change.before, change.after].filter(Boolean)) await track(path.join(inputs.repository, name));
     }
     for (const [side, endpoint] of inputs ? [['before', inputs.before], ['after', inputs.after]] : [['after', { config, revision: null }]]) {
@@ -96,26 +101,41 @@ export async function impact(config, values, { log = console.log, openIndex = op
         view.motionBindingHits=new Set();
         view.tokenFile = path.join(current.design, 'tokens.css');
         await track(view.tokenFile); view.tokenBytes = await bytes(view.tokenFile);
-        if (inputs) await Promise.all(index.inventory.tsx.map(source => track(path.join(current.root, source))));
+        const initialTsx = restrictedSources ? index.inventory.tsx.filter(source => restrictedSources.has(source)) : index.inventory.tsx;
+        if (inputs) await Promise.all(initialTsx.map(source => track(path.join(current.root, source))));
         return view;
       });
       const { index, config: current } = view;
       const failed = new Set();
+      let targetTsx = restrictedSources ? index.inventory.tsx.filter(source => restrictedSources.has(source)) : index.inventory.tsx;
+      const targetArch = restrictedSources ? index.inventory.architecture.filter(source => restrictedSources.has(source)) : index.inventory.architecture;
       if (inputs) await timed('materializeMs', async () => {
-        const settled = await Promise.allSettled(index.inventory.tsx.map(async source => [source, await index.materialize(source)]));
-        for (const [position, result] of settled.entries()) {
-          if (result.status === 'fulfilled') view.built.set(...result.value);
-          else {
-            if (!tolerateSourceFailures) throw result.reason;
-            const source = index.inventory.tsx[position];
-            failed.add(source);
-            data.failures.push(sourceFailure(result.reason, source, side === 'before' ? 'base' : 'current', inputs.translate));
+        const materializeList = async list => {
+          const settled = await Promise.allSettled(list.map(async source => [source, await index.materialize(source)]));
+          for (const [position, result] of settled.entries()) {
+            if (result.status === 'fulfilled') view.built.set(...result.value);
+            else {
+              if (!tolerateSourceFailures) throw result.reason;
+              const source = list[position];
+              failed.add(source);
+              data.failures.push(sourceFailure(result.reason, source, side === 'before' ? 'base' : 'current', inputs.translate));
+            }
+          }
+        };
+        await materializeList(targetTsx);
+        if (restrictedSources) {
+          const parentSources = [...new Set([...view.built.values()].flatMap(built => built.frames.map(frame => frame.parent?.source).filter(Boolean)))]
+            .filter(source => index.inventory.tsx.includes(source) && !targetTsx.includes(source));
+          if (parentSources.length) {
+            await Promise.all(parentSources.map(source => track(path.join(current.root, source))));
+            await materializeList(parentSources);
+            targetTsx = [...targetTsx, ...parentSources];
           }
         }
       });
       if (inputs) await timed('materializeMs', () => index.releaseMaterializers());
       await timed('indexMs', async () => {
-        for (const source of index.inventory.tsx) {
+        for (const source of targetTsx) {
           if (failed.has(source)) continue;
           const facts = await index.source(source, { tokens: query.kind === 'token' || query.kind === 'git', fresh: !!inputs });
           view.facts.set(source, facts);
@@ -126,7 +146,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
             for (const reason of row.fallbackReasons) if (!scan.fallbackReasons.includes(reason)) scan.fallbackReasons.push(reason);
           }
         }
-        for (const source of index.inventory.architecture) {
+        for (const source of targetArch) {
           try {
             const metadata = await index.architecture(source), file = path.join(current.root, source), sidecar = path.join(current.root, metadata.sidecar);
             await track(file); await track(sidecar);
@@ -137,7 +157,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
             data.failures.push(sourceFailure(error, source, side === 'before' ? 'base' : 'current', inputs.translate));
           }
         }
-        view.graph = await index.relationships({ facts: view.facts, projectPaths: true, sources: index.inventory.tsx.filter(source => !failed.has(source)) });
+        view.graph = await index.relationships({ facts: view.facts, projectPaths: true, sources: targetTsx.filter(source => !failed.has(source)) });
         view.tokens = view.facts.size || query.kind === 'token' ? index.tokens() : [];
         if (query.kind === 'file' || query.kind === 'git') { view.map = await loadImplementationMap(current); await track(view.map.file); }
       });
@@ -232,7 +252,15 @@ export async function impact(config, values, { log = console.log, openIndex = op
         if (!mappingIndices.size) unresolved(query.normalized, 'mapping_unmatched');
       } else {
         const knownDependencies = new Set(views.flatMap(view => [...view.facts.values()].flatMap(facts => facts.dependencies)));
-        const mapMatches = name => views.some(view => view.map.mappings.some(mapping => selectorMatches(mapping.implementation, name)));
+        const mapMatches = name => views.some(view => view.map.mappings.some(mapping =>
+          (!restrictedSources || restrictedSources.has(mapping.design.source)) && selectorMatches(mapping.implementation, name)));
+        const relevantInScoped = (role, names) => {
+          if (!restrictedSources) return true;
+          if (['token', 'mapping', 'config', 'environment', 'global_css', 'architecture'].includes(role)) return true;
+          if (role === 'design') return names.some(name => allSources.includes(name) || knownDependencies.has(name));
+          if (role === 'implementation') return names.some(name => knownDependencies.has(name) || mapMatches(name));
+          return false;
+        };
         for (const change of inputs.changes) {
           const names = [change.before, change.after].filter(Boolean).map(name => path.posix.relative(inputs.projectPrefix || '.', name));
           const is = predicate => names.some(predicate);
@@ -248,6 +276,7 @@ export async function impact(config, values, { log = console.log, openIndex = op
           else if (is(name => mapMatches(name) || /\.(?:[cm]?[jt]sx?|css|vue|svelte|rs|go|py|swift|c|h|cpp)$/.test(name))) role = 'implementation';
           else if (is(name => /\.(?:md|txt|png|jpe?g|svg|webp)$/.test(name))) role = 'outside_design_inputs';
           else role = 'unknown';
+          if (!relevantInScoped(role, names)) continue;
           const pathIndex = data.changes.length; data.changes.push({ ...change, role });
           if (!inputs.after.revision) for (const name of [change.before, change.after].filter(Boolean)) await track(path.join(inputs.repository, name));
           for (const view of views) {
@@ -263,15 +292,28 @@ export async function impact(config, values, { log = console.log, openIndex = op
             } else if (role === 'mapping') {
               if (!current.map.present) { data.coverage.mapping = 'absent'; unresolved(current.map.source, 'mapping_absent'); }
               const otherMap = (view === current ? previous : current).map;
-              const indices = new Set(view.map.mappings.flatMap((mapping, i) => otherMap.mappings.some(other => JSON.stringify(other) === JSON.stringify(mapping)) ? [] : [i]));
+              const indices = new Set(view.map.mappings.flatMap((mapping, i) =>
+                (!restrictedSources || restrictedSources.has(mapping.design.source)) && !otherMap.mappings.some(other => JSON.stringify(other) === JSON.stringify(mapping)) ? [i] : []));
               await mappings(view, indices, [pathIndex]);
             } else if (role === 'implementation') {
               seed(view, 'implementation', name, options);
-              const indices = new Set(view.map.mappings.flatMap((mapping, i) => names.some(candidate => selectorMatches(mapping.implementation, candidate)) ? [i] : []));
+              const indices = new Set(view.map.mappings.flatMap((mapping, i) =>
+                (!restrictedSources || restrictedSources.has(mapping.design.source)) && names.some(candidate => selectorMatches(mapping.implementation, candidate)) ? [i] : []));
               await mappings(view, indices, [pathIndex]);
               if (!indices.size) unresolved(name, 'mapping_unmatched');
             } else if (role === 'architecture') seed(view, 'architecture', name.endsWith('.md') ? name.replace(/\.md$/, '.mmd') : name, options);
             else if (role !== 'outside_design_inputs') seed(view, role === 'design' ? 'source' : role, outside(name) ? null : name, options);
+          }
+        }
+        if (restrictedSources && !inputs.after.revision) {
+          scopedChangePaths = new Set();
+          for (const file of tracked.keys()) {
+            const rel = slash(path.relative(inputs.repository, file));
+            if (!outside(rel)) scopedChangePaths.add(rel);
+          }
+          for (const dep of knownDependencies) {
+            const rel = inputs.projectPrefix ? path.posix.join(inputs.projectPrefix, dep) : dep;
+            if (!outside(rel)) scopedChangePaths.add(rel);
           }
         }
       }
@@ -377,9 +419,13 @@ export async function impact(config, values, { log = console.log, openIndex = op
         query.kind === 'git' ? [] : observed ? nextActions('OWNER_UNSETTLED', { command: 'owner', values: observed }) : checkNext('Inspect design inputs and emitted part coverage.'));
     }
 
-    if (consume) await consume({ views, rows, assessments, inputs, data, motionIds:new Set(motion.map(r=>r.id)) });
+    if (consume) {
+      if (!verifyAfterConsume) await timed('generationMs', verifyGeneration);
+      consumed = true;
+      await consume({ views, rows, assessments, inputs, data, motionIds:new Set(motion.map(r=>r.id)) });
+    }
   } catch (cause) {
-    if (inputs) { try { await timed('generationMs', verifyGeneration); } catch (changed) { cause = changed; } }
+    if (inputs && (verifyAfterConsume || !consumed)) { try { await timed('generationMs', verifyGeneration); } catch (changed) { cause = changed; } }
     if (cause.code === 'OWNER_INDEX_CHANGED') cause = new CliError('IMPACT_INPUT_CHANGED', cause.message, { cause });
     if (inputs) { cause.message = inputs.translate(cause.message); if (cause.context) cause.context = inputs.translate(cause.context); }
     primary = data ? commandFailure(cause, data, warnings) : cause;
@@ -388,7 +434,10 @@ export async function impact(config, values, { log = console.log, openIndex = op
       try { await cleanup(() => view.index.close(), primary); } catch (cause) { primary = data ? commandFailure(cause, data, warnings) : cause; }
     }
     if (!primary) {
-      try { await timed('generationMs', verifyGeneration); data.coverage.proofComplete = !!inputs && !data.failures.length; }
+      try {
+        if (verifyAfterConsume || !consumed) await timed('generationMs', verifyGeneration);
+        data.coverage.proofComplete = !!inputs && !data.failures.length;
+      }
       catch (cause) {
         if (cause.code === 'OWNER_INDEX_CHANGED') cause = new CliError('IMPACT_INPUT_CHANGED', cause.message, { cause });
         if (inputs) cause.message = inputs.translate(cause.message);
