@@ -95,11 +95,14 @@ adg review --base=<rev> --format=embed --target=antigravity --json
 adg review --base=<rev> --format=embed --target=codex --json
 adg review --base=<rev> --max-frames=0 --json
 adg review --commit=<rev1> --commit=<rev2> --no-difference --json
+adg review --exempt --json
+adg review surfaces/a.tsx#f1 surfaces/b.tsx#f2 --title="Batch 1" --json
+adg review --group=Plugins --proposed --json
 ```
 
-- Pass `--base=<task-start-commit>` (plus optional positional `[source...]` operands to ignore unrelated dirty edits, `--head=<rev>` for commit-to-commit review, or repeatable `--commit=<rev>` for individual commits).
+- Pass `--base=<task-start-commit>` (plus optional positional `[source...]` operands to ignore unrelated dirty edits, `--head=<rev>` for commit-to-commit review, or repeatable `--commit=<rev>` for individual commits), or omit `--base`/`--commit` to review an arbitrary current frame set (`source[#frame]...`, `--frame`, `--group`, `--layer`, `--exempt`, `--proposed`, optional `--title`).
 - Expressive frames (`data.expressiveFrames`) are always labeled and previewed ahead of ordinary caps.
-- `--format=html` (default, up to 16 previews; `--max-frames=0` for all) writes `<output>/review.html` and returns `data.localUrl` when the resident hub is running. Add `--no-difference` to omit pixel-diff PNGs and keep live Before/After previews with a Light/Dark toggle.
+- `--format=html` (default: up to 16 previews in diff mode, all selected frames in selection mode; `--max-frames=<n>` overrides and `0` previews all) writes `<output>/review.html` (or custom `<output>/<name>.html` served at `/p/<slug>/review/<name>.html`) and returns `data.localUrl` when the resident hub is running. Add `--no-difference` on Git diffs to omit pixel-diff PNGs and keep live Before/After previews with a Light/Dark toggle.
 - `--format=embed` (`--target=antigravity` complete HTML doc, `--target=codex` `< 1 MB` fragment) caps stacked cards at 8 prioritized frames without pixel-diff PNGs. Use `--format=png` only when HTML/embed cannot be used.
 - Verify offline exports with network disabled before sharing (embedded fonts, artwork, computed paint, still motion specimens). Source build failures exit 2 with partial results in `data.path` ([agent-interface.md#review](agent-interface.md#review)).
 

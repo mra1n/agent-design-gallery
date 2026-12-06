@@ -17,6 +17,7 @@ import { readGroups, relative } from './project.mjs';
 import { reviewDocument } from './review-document.mjs';
 import { reviewEmbedDocument } from './review-embed-document.mjs';
 import { observeFrame } from './review-observation.mjs';
+import { collectSelection } from './review-selection.mjs';
 import { renderReviewSheet } from './review-sheet.mjs';
 import { compileSpecimens } from './review-specimens.mjs';
 import { resolveThemes } from './theme.mjs';
@@ -342,6 +343,157 @@ async function evaluateComparison(config, { base, head, sources = [], theme, sta
   return { model, data, built, baseConfig, afterConfig, warnings };
 }
 
+function buildSelectionHtmlReview(selection, projectLabel, theme, locate, format, target, maxFrames = 0, themePreference = theme) {
+  const embed = format === 'embed';
+  const allItems = selection.items;
+  const cap = embed ? maxEmbedCards : maxFrames;
+  const selected = cap && allItems.length > cap
+    ? [
+        ...allItems.filter(item => item.expressive),
+        ...allItems.filter(item => !item.expressive),
+      ].slice(0, Math.max(cap, allItems.filter(item => item.expressive).length))
+    : allItems;
+  const chosen = new Set(selected);
+  const unpreviewed = embed ? [] : allItems.filter(item => !chosen.has(item))
+    .map(item => ({ source: item.source, frame: item.frame, status: 'selected', origin: locate(item) }));
+
+  function render(entries) {
+    const { compileFrame, assets } = compileSpecimens({ built: selection.built, theme, inlineArt: !embed });
+    const cards = entries.map((item, index) => ({
+      index,
+      source: item.source,
+      frame: item.frame,
+      status: 'selected',
+      origin: locate(item),
+      before: null,
+      after: compileFrame({ source: item.source, frame: item.frame }, item.size, 'after'),
+      difference: null,
+      proposed: item.proposed,
+      expressive: item.expressive,
+      note: item.note,
+      exemptReason: item.exemptReason,
+    }));
+    const report = {
+      title: projectLabel,
+      theme,
+      themePreference,
+      base: null,
+      head: null,
+      currentKind: 'selection',
+      selection: selection.query,
+      counts: { selected: allItems.length },
+      cards,
+      omitted: allItems.length - entries.length,
+      unpreviewed,
+      groups: [],
+      removed: [],
+      moved: [],
+      failures: selection.failures,
+      captureExemptions: selection.captureExemptions,
+    };
+    return embed ? reviewEmbedDocument(report, assets(), target) : reviewDocument(report, assets());
+  }
+
+  const document = target === 'codex'
+    ? codexTrim(selected, render, html => Buffer.byteLength(html) < codexEmbedByteLimit, item => Boolean(item.expressive))
+    : render(selected);
+  return {
+    document: document ?? '<p>The review exceeds the Codex embed size limit. Generate the full review with <code>--format=html</code>.</p>',
+    unpreviewed: unpreviewed.length,
+  };
+}
+
+async function runSelectionReview(config, values, { log, sources, format, target, htmlLike, theme, themePreference, destination, viewer, localUrl, sharedBrowser, started }) {
+  const selection = await collectSelection(config, {
+    sources,
+    frames: values.frame ?? [],
+    groups: values.group ?? [],
+    layers: values.layer ?? [],
+    exempt: Boolean(values.exempt),
+    proposed: Boolean(values.proposed),
+    title: values.title,
+    theme,
+    format,
+    scale: values.scale,
+    sharedBrowser,
+  });
+  const projectLabel = config.name ?? path.basename(config.root);
+  const locate = sourceLocator(config, viewer, config);
+  const maxFrames = values['max-frames'] === undefined ? 0 : Number(values['max-frames']);
+  const temporary = `${destination}.${randomUUID()}.tmp`;
+  await mkdir(path.dirname(destination), { recursive: true });
+  let bytes, unpreviewed = null;
+  try {
+    if (format === 'png') {
+      const browser = await sharedBrowser();
+      const designDir = relative(config, config.design);
+      await renderReviewSheet(browser, {
+        label: projectLabel,
+        selection: selection.query,
+        items: selection.items,
+        failures: selection.failures,
+        captureExemptions: selection.captureExemptions,
+      }, theme, temporary, [], { before: designDir, after: designDir });
+    } else {
+      const html = buildSelectionHtmlReview(selection, projectLabel, theme, locate, format, target, maxFrames, themePreference);
+      if (format === 'html') unpreviewed = html.unpreviewed;
+      await writeFile(temporary, html.document);
+    }
+    ({ size: bytes } = await stat(temporary));
+    await rename(temporary, destination);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+  const frames = selection.items.map(item => {
+    const origin = locate(item);
+    return {
+      source: item.source,
+      frame: item.frame,
+      width: item.size.width,
+      height: item.size.height,
+      proposed: item.proposed,
+      expressive: item.expressive,
+      exemptReason: item.exemptReason,
+      note: item.note,
+      href: origin.href,
+    };
+  });
+  const expressive = selection.items.filter(item => item.expressive).map(item => ({
+    source: item.source, frame: item.frame, moment: item.expressive, status: 'selected',
+  }));
+  const counts = { selected: frames.length };
+  const result = {
+    path: destination,
+    ...(localUrl ? { localUrl } : {}),
+    format,
+    ...(target ? { target } : {}),
+    base: null,
+    current: { kind: 'selection', head: null },
+    selection: selection.query,
+    theme,
+    counts,
+    frames,
+    expressiveFrames: expressive,
+    mode: 'selection',
+    complete: selection.complete,
+    failures: selection.failures,
+    bytes,
+    ...(unpreviewed !== null ? { unpreviewed } : {}),
+    generationMs: performance.now() - started,
+  };
+  if (selection.captureExemptions.length) {
+    result.captureExemptions = selection.captureExemptions;
+    result.counts.captureExemptions = selection.captureExemptions.length;
+  }
+  if (!values.json) {
+    log(`${destination}\n${selection.label}: ${frames.length} ${frames.length === 1 ? 'frame' : 'frames'}.`);
+    if (result.captureExemptions) log(`Capture exemptions: ${result.captureExemptions.length}.`);
+    if (result.expressiveFrames.length) log(`Signature moments: ${result.expressiveFrames.length} frames.`);
+  }
+  if (!result.complete) throw new CliError('SOURCE_BUILD_FAILED', 'Review contains source build failures.', { data: result, warnings: [] });
+  return { data: result, warnings: [] };
+}
+
 export function review(config, values, { log = console.log, stateDirectory, launchBrowser = launch, sources = [] } = {}) {
   return withReviewBrowser(launchBrowser, sharedBrowser => runReview(config, values, { log, stateDirectory, sharedBrowser, sources }));
 }
@@ -367,6 +519,10 @@ async function runReview(config, values, { log, stateDirectory, sharedBrowser, s
   const livePreview = !values.exact && (format === 'embed' || (format === 'html' && omitDifference));
   const maxFrames = values['max-frames'] === undefined ? defaultHtmlCards : Number(values['max-frames']);
   const common = { sources, theme, stateDirectory, format, omitDifference, livePreview, scale: values.scale, exact: values.exact, sharedBrowser };
+
+  if (values.base === undefined && !values.commit?.length) {
+    return runSelectionReview(config, values, { log, sources, format, target, htmlLike, theme, themePreference, destination, viewer, localUrl, sharedBrowser, started });
+  }
 
   if (values.commit?.length) {
     const resolved = [];

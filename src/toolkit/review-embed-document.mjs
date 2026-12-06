@@ -41,7 +41,12 @@ function viewOptions(themePreference, changed, codex) {
 }
 
 function summaryLine(report) {
-  const { counts, omitted } = report;
+  const { counts, omitted, selection } = report;
+  if (selection) {
+    const parts = [counts.selected ? `${counts.selected} selected` : 'No matching frames'];
+    if (omitted) parts.push(`${omitted} more in full HTML`);
+    return parts.join(' · ');
+  }
   const parts = ['added', 'changed', 'removed', 'moved'].filter(kind => counts[kind]).map(kind => `${counts[kind]} ${kind}`);
   if (omitted) parts.push(`${omitted} more in full HTML`);
   return parts.join(' · ') || 'No changes';
@@ -54,11 +59,12 @@ function cardHtml(card, index, codex) {
     ? `<span class="badge commit-badge" title="${escape(`${card.commit.sha.slice(0, 10)} · ${card.commit.author}: ${card.commit.subject}`)}">${escape(short(card.commit.sha))}${card.commit.author ? ` · ${escape(card.commit.author)}` : ''}</span>`
     : '';
   const title = escape(origin.frame);
+  const noteText = [card.exemptReason ? `Capture exemption: ${card.exemptReason}` : '', card.note ?? ''].filter(Boolean).join(' · ');
   return `<article class="frame-card" data-embed-card="${index}" aria-labelledby="embed-frame-${index}">
     <header class="card-head">
       <h2 id="embed-frame-${index}">${origin.href
         ? `<a href="${escape(origin.href)}" target="_blank" rel="noopener">${title}</a>` : title}</h2>
-      ${badge ? `<span class="badge">${badge}</span>` : ''}${commitBadge}
+      ${badge ? `<span class="badge">${badge}</span>` : ''}${card.exemptReason ? '<span class="badge">Exempt</span>' : ''}${commitBadge}
       ${card.expressive ? `<span class="badge">Signature moment · ${escape(card.expressive)}</span>` : ''}
       <div class="card-actions">
         ${iconButton('maximize-2', 'Enlarge ' + origin.frame, 'data-enlarge', { codex })}
@@ -66,12 +72,13 @@ function cardHtml(card, index, codex) {
       </div>
     </header>
     <div class="comparison-slot" data-stage-host></div>
-    ${card.note ? `<div class="card-note">${escape(card.note)}</div>` : ''}
+    ${noteText ? `<div class="card-note">${escape(noteText)}</div>` : ''}
   </article>`;
 }
 
 function revisionsHtml(report) {
-  const { base, head, currentKind, commits } = report;
+  const { base, head, currentKind, commits, selection } = report;
+  if (selection) return `<span>${escape(selection.label)}</span>`;
   if (commits?.length) {
     if (commits.length === 1) {
       return `<code>${escape(short(commits[0].parent))}</code> → <code>${escape(short(commits[0].sha))}</code>`;
@@ -95,6 +102,10 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
   };
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const zoomButton = (icon, label, action) => iconButton(icon, label, `data-zoom="${action}"`, { codex });
+  const previewedKeys = new Set(cards.map(card => JSON.stringify([card.source, card.frame])));
+  const bottomExemptions = report.selection
+    ? (report.captureExemptions ?? []).filter(entry => !previewedKeys.has(JSON.stringify([entry.source, entry.frame])))
+    : report.captureExemptions;
   const fragment = `<style>${cssText(properties.join('\n'))}\n${stylesForEmbed}</style>
 <div id="embed-root" data-preview-theme="${escape(theme)}" data-theme-preference="${escape(themePreference)}" data-comparison-mode="slider">
   <header class="review-toolbar" data-review-options>
@@ -105,8 +116,8 @@ export function reviewEmbedDocument(report, { properties, styleChunks, styles, t
   ${failures.length ? `<section class="failures" role="alert"><strong>Some sources could not be built</strong><ul>${failures.map(f =>
     `<li><code>${escape(f.source)}</code> (${escape(f.side)}): ${escape(f.message)}</li>`).join('')}</ul></section>` : ''}
   ${cards.length ? `<div class="cards">${cards.map((card, index) => cardHtml(card, index, codex)).join('')}</div>`
-    : `<div class="empty">${report.omitted ? 'Open the full HTML review for previews.' : 'No changed frames.'}</div>`}
-  ${renderCaptureExemptions(report.captureExemptions)}
+    : `<div class="empty">${report.omitted ? 'Open the full HTML review for previews.' : report.selection ? 'No matching frames.' : 'No changed frames.'}</div>`}
+  ${renderCaptureExemptions(bottomExemptions)}
   <p data-handoff-status role="status" hidden></p>
   <dialog id="embed-zoom" aria-labelledby="embed-zoom-title">
     <header class="zoom-heading">
@@ -463,7 +474,7 @@ function mountEmbed(restore) {
           'Project: ' + data.title,
           'Source: ' + card.source,
           'Frame: ' + card.frame,
-          'Base: ' + data.base,
+          ...(data.base ? ['Base: ' + data.base] : []),
           ...(data.head ? ['HEAD when generated: ' + data.head] : []),
           ...(card.proposed ? ['Proposal: ' + card.proposed] : []),
         ].join('\n'),

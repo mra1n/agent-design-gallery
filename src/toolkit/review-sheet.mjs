@@ -216,11 +216,62 @@ ${renderCaptureExemptions(exemptions)}
 </body></html>`;
 }
 
+function selectionSheetHtml(review, theme, designDirs = { after: 'design' }) {
+  const name = entry => {
+    const dir = designDirs.after;
+    const source = dir && entry.source.startsWith(`${dir}/`) ? entry.source.slice(dir.length + 1) : entry.source;
+    return `<code>${escapeHtml(source.replace(/\.[^./]+$/, ''))}#${escapeHtml(entry.frame)}</code>`;
+  };
+  const priority = previewPriority(review.items, review.items);
+  const shown = review.items.filter(entry => priority.has(entry));
+  const more = Math.max(0, review.items.length - shown.length);
+  const card = entry => {
+    const width = entry.size && entry.size.width * Math.min(1, 480 / entry.size.height);
+    const size = Number.isFinite(width) && width > 0 ? ` style="width:${width}px"` : '';
+    const image = entry.image?.startsWith('data:image/png;base64,') ? `<img src="${escapeHtml(entry.image)}" alt=""${size}>` : '';
+    const tags = [
+      entry.proposed ? `Proposed · ${escapeHtml(entry.proposed)}` : '',
+      entry.exemptReason ? 'Exempt' : '',
+      entry.expressive ? `Signature moment · ${escapeHtml(entry.expressive)}` : '',
+    ].filter(Boolean).map(text => `<span>${text}</span>`).join('');
+    const note = entry.exemptReason ? `<p class="note">${escapeHtml(entry.exemptReason)}</p>` : entry.note ? `<p class="note">${escapeHtml(entry.note)}</p>` : '';
+    return `<article data-priority="${priority.get(entry)}"${entry.expressive ? ' data-expressive' : ''}><div class="label">${name(entry)}${tags}</div><div class="images"><div class="capture">${image}</div></div>${note}</article>`;
+  };
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(review.label)}</title>
+<style>
+:root { color-scheme:light; --canvas:#f5f5f3; --text:#20211f; --muted:#575953; --border:#d0d1cc; --accent:#284b9e; --edge:#91abc5; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme:dark; --canvas:#121212; --text:#efefed; --muted:#b3b3ae; --border:#52534e; --accent:#afc4ff; --edge:#58789a; }
+}
+* { box-sizing:border-box; }
+body { margin:0; padding:24px; width:1600px; max-width:100%; background:var(--canvas); color:var(--text); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+header { max-height:3800px; overflow:hidden; }
+.review-failures { padding:16px; border:1px solid var(--border); border-radius:8px; margin-top:16px; overflow-wrap:anywhere; }
+h1 { margin:0; font-size:26px; }
+h2 { margin:0 0 8px; color:var(--accent); font-size:18px; }
+body > section { margin-top:16px; }
+code { font-family:ui-monospace,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
+.cells { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:start; margin:0; padding:0; list-style:none; }
+.cells > * { min-width:0; padding:8px 12px; border:1px solid var(--edge); border-radius:8px; font-size:14px; }
+.label { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; font-weight:600; }
+.label span { color:var(--muted); font-weight:400; }
+.images { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.capture { flex:1; min-width:0; }
+img { display:block; max-width:100%; height:auto; max-height:480px; object-fit:contain; object-position:left top; }
+.note { margin:8px 0 0; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+footer { margin-top:12px; color:var(--muted); }
+</style></head><body data-theme="${escapeHtml(theme)}">
+<header><h1>${escapeHtml(review.label)} · ${escapeHtml(review.selection.label)}</h1>${renderReviewFailures(review.failures)}</header>
+${shown.length ? `<section><h2>${escapeHtml(review.selection.label)} (${review.items.length})</h2><div class="cells">${shown.map(card).join('')}</div></section>` : review.failures.length ? '' : '<p>No matching frames.</p>'}
+<footer data-more="${more}"${more ? '' : ' hidden'}>${more ? `+${more} more in the full review` : ''}</footer>
+</body></html>`;
+}
+
 export async function renderReviewSheet(browser, review, theme, file, frameOrder, designDirs) {
   const page = await browserTask(browser, () => browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: 'reduce' }));
   try {
     await browserTask(browser, async () => {
-      await page.setContent(review.commits ? commitSheetHtml(review, theme) : reviewSheetHtml(review, theme, frameOrder, designDirs));
+      await page.setContent(review.selection ? selectionSheetHtml(review, theme, designDirs) : review.commits ? commitSheetHtml(review, theme) : reviewSheetHtml(review, theme, frameOrder, designDirs));
       await page.evaluate(readyResources);
       await page.evaluate(() => {
         const footer = document.querySelector('footer');

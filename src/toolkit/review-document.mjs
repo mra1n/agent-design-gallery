@@ -93,7 +93,10 @@ function commitGroupHtml(item, theme) {
 }
 
 function mastheadRevisions(report, activeCommits) {
-  const { base, head, currentKind, commits } = report;
+  const { base, head, currentKind, commits, selection, counts } = report;
+  if (selection) {
+    return `<span class="selection-summary">${escape(selection.label)}</span><span class="revision-arrow" aria-hidden="true">·</span><span>${escape(countLabel(counts.selected ?? 0))}</span>`;
+  }
   if (commits) {
     if (commits.length === 1) {
       const { parent, sha } = commits[0].commit;
@@ -112,13 +115,25 @@ function mastheadRevisions(report, activeCommits) {
 }
 
 export function reviewDocument(report, { properties, styleChunks, styles, templates, attributes = [] }) {
-  const { title, theme, cards, counts, groups, removed, moved, failures, unpreviewed = [], commits } = report;
+  const { title, theme, cards, counts, groups, removed, moved, failures, unpreviewed = [], commits, selection } = report;
   const cssText = value => value.replace(/<\/style/gi, '<\\/style');
   const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
   const stylesPayload = `{\n"chunks":[\n${styleChunks.map(chunk => safeJson(chunk)).join(',\n')}\n],\n"specs":${safeJson(styles)}\n}`;
   const activeCommits = commits ? commits.filter(item => item.changed || item.failures.length) : [];
   const unchangedCommits = commits ? commits.filter(item => !item.changed && !item.failures.length) : [];
-  const sectionsMarkup = commits ? '' : changeSectionsHtml({ counts, cards, groups, removed, moved, unpreviewed, theme });
+  const selectionMarkup = selection
+    ? (counts.selected
+      ? `<section id="selected" data-section="selected" aria-labelledby="heading-selected">
+        <header class="section-head"><h2 id="heading-selected">${escape(selection.label)}</h2><span>${countLabel(counts.selected)}</span></header>
+        <div class="section-body">${cards.map(card => cardHtml(card, null, theme, 'h3')).join('')}${unpreviewed.length ? `<p class="unpreviewed-label">Not previewed</p>${namesHtml(unpreviewed.map(frame => originHtml(frame.origin)))}` : ''}</div>
+      </section>`
+      : '<p>No matching frames.</p>')
+    : '';
+  const sectionsMarkup = commits || selection ? '' : changeSectionsHtml({ counts, cards, groups, removed, moved, unpreviewed, theme });
+  const previewedKeys = new Set(cards.map(key));
+  const bottomExemptions = selection
+    ? (report.captureExemptions ?? []).filter(entry => !previewedKeys.has(key(entry)))
+    : report.captureExemptions;
   const commitIndexMarkup = activeCommits.length > 1
     ? `<nav class="commit-index" aria-label="Reviewed commits"><ul>${activeCommits.map(item => {
       const shortSha = short(item.commit.sha);
@@ -170,7 +185,7 @@ export function reviewDocument(report, { properties, styleChunks, styles, templa
       ${!commits && failures.length ? `<section class="failures" role="alert"><h2>Some sources could not be built</h2><ul>${failures.map(failure =>
         `<li><code>${escape(failure.source)}</code> (${escape(failure.side)}) · ${escape(failure.message)}</li>`).join('')}</ul></section>` : ''}
       ${unpreviewed.length ? `<p class="preview-limit" role="status">Showing ${cards.length} of ${cards.length + unpreviewed.length} frame previews. The rest are listed by name; rerun with <code>--max-frames=0</code> to preview every frame.</p>` : ''}
-      ${commits ? `${commitsMarkup}${renderCaptureExemptions(report.captureExemptions)}` : `${sectionsMarkup}${sectionsMarkup ? '' : '<p>No changed frames.</p>'}${renderCaptureExemptions(report.captureExemptions)}`}
+      ${selection ? `${selectionMarkup}${renderCaptureExemptions(bottomExemptions)}` : commits ? `${commitsMarkup}${renderCaptureExemptions(report.captureExemptions)}` : `${sectionsMarkup}${sectionsMarkup ? '' : '<p>No changed frames.</p>'}${renderCaptureExemptions(report.captureExemptions)}`}
     </main>
   </div>
   <dialog id="frame-zoom" aria-labelledby="zoom-title">
@@ -203,25 +218,32 @@ function namesHtml(items) {
 
 function cardHtml(card, role, theme, headingTag = 'h3') {
   const id = `review-${card.index}`;
-  const added = card.status === 'added';
-  const panes = added ? ['after'] : ['before', 'after', ...(card.difference ? ['difference'] : [])];
+  const single = card.status === 'added' || card.status === 'selected';
+  const panes = single ? ['after'] : ['before', 'after', ...(card.difference ? ['difference'] : [])];
   const enlargeLabel = escape(`Enlarge ${card.origin.frame}`);
+  const noteParts = [
+    card.exemptReason ? `<p><strong class="note-tag">Capture exemption</strong> ${escape(card.exemptReason)}</p>` : '',
+    card.note ? `<p>${escape(card.note)}</p>` : '',
+  ].filter(Boolean);
   return `<article class="frame-card" id="${id}" data-card="${card.index}" data-status="${card.status}"
     data-source="${escape(card.source)}" data-frame="${escape(card.frame)}" ${role ? `data-role="${role.toLowerCase()}"` : ''} aria-labelledby="${id}-title">
     <header class="card-head">
       <${headingTag} id="${id}-title">${originHtml(card.origin)}</${headingTag}>
       <div class="card-meta">${role ? `<span class="role-label">${role}</span>` : ''}
+        ${card.proposed ? `<span class="role-label">Proposed · ${escape(card.proposed)}</span>` : ''}
+        ${card.exemptReason ? '<span class="role-label role-exempt">Exempt</span>' : ''}
         ${card.expressive ? `<span class="role-label">Signature moment · ${escape(card.expressive)}</span>` : ''}
-        <button type="button" class="enlarge" data-enlarge="${added ? 'after' : 'compare'}" aria-label="${enlargeLabel}" title="${enlargeLabel}">${icons.expand}</button>
+        <button type="button" class="enlarge" data-enlarge="${single ? 'after' : 'compare'}" aria-label="${enlargeLabel}" title="${enlargeLabel}">${icons.expand}</button>
       </div>
     </header>
     <div class="panes" style="--panes:${panes.length}">
-      ${panes.map(side => `<figure data-side="${side}">${added ? '' : `<figcaption>
+      ${panes.map(side => `<figure data-side="${side}">${single ? '' : `<figcaption>
         <span>${side[0].toUpperCase() + side.slice(1)}</span>
         ${side === 'before' && card.previousOrigin ? `<small>${escape(card.previousOrigin.title)} · ${escape(card.previousOrigin.frame)}</small>` : ''}
         ${side === 'difference' ? `<span class="diff-meta">${card.differentPixels ? `<small>${card.differentPixels.toLocaleString('en-US')} px changed</small>` : ''}<small class="diff-theme-note" data-diff-theme-note hidden>${theme === 'dark' ? 'Dark' : 'Light'} diff</small></span>` : ''}
       </figcaption>`}<div class="stage">${card[side] ? `<button type="button" class="pane-trigger" data-enlarge="${side}" aria-label="Enlarge ${side} · ${escape(card.origin.frame)}" title="Enlarge ${side}">${icons.expand}</button>` : '<span class="absent">Absent at base</span>'}</div></figure>`).join('')}
     </div>
+    ${noteParts.length ? `<div class="card-note">${noteParts.join('')}</div>` : ''}
   </article>`;
 }
 
@@ -523,11 +545,21 @@ function mountPreviews(restore) {
       return button;
     }));
     modes.hidden = allowed.length === 1;
-    zoom.showModal();
+    if (!zoom.open) zoom.showModal();
     showMode(allowed.includes(control.dataset.enlarge) ? control.dataset.enlarge : allowed[0]);
     zoom.querySelector('[data-zoom="close"]').focus();
     document.documentElement.classList.add('zoom-open');
   }
+
+  window.addEventListener('keydown', event => {
+    if (!zoom.open || !activeZoom || cards.length < 2) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const position = cards.findIndex(item => Number(item.dataset.card) === activeZoom.index);
+    if (position < 0) return;
+    event.preventDefault();
+    const nextCard = cards[(position + (event.key === 'ArrowRight' ? 1 : -1) + cards.length) % cards.length];
+    openZoom(nextCard, activeZoom.control);
+  });
 
   for (const card of cards) card.addEventListener('click', event => {
     const control = event.target.closest('[data-enlarge]');
@@ -682,15 +714,19 @@ const documentStyles = `
   .section-head h2{font-size:22px;letter-spacing:-.025em;font-weight:650}
   .section-head h3{font-size:16px;letter-spacing:-.015em;font-weight:640}
   [data-section="added"] .section-head :is(h2,h3){color:var(--positive)}
+  [data-section="selected"] .section-head :is(h2,h3){color:var(--accent)}
   [data-section="direct"] .section-head :is(h2,h3),[data-section="inherited"] .section-head :is(h2,h3){color:var(--warning)}
   [data-section="removed"] .section-head :is(h2,h3){color:var(--danger)}
   .section-head>span,.group-head>span{color:var(--muted);font-size:12px;white-space:nowrap}
   .section-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
   [data-section="inherited"] .section-body{gap:22px}
-  [data-section="added"] .section-body{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
-  [data-section="added"] .frame-card,[data-section="added"] .panes figure{display:flex;flex-direction:column}
-  [data-section="added"] .panes{flex:1;align-items:stretch}
-  [data-section="added"] .stage{flex:1}
+  [data-section="added"] .section-body,[data-section="selected"] .section-body{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  [data-section="added"] .frame-card,[data-section="added"] .panes figure,[data-section="selected"] .frame-card,[data-section="selected"] .panes figure{display:flex;flex-direction:column}
+  [data-section="added"] .panes,[data-section="selected"] .panes{flex:1;align-items:stretch}
+  [data-section="added"] .stage,[data-section="selected"] .stage{flex:1}
+  .selection-summary{color:var(--ink);font-weight:560}
+  .card-note{padding:8px 12px 10px;border-top:1px solid var(--line);display:grid;gap:4px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+  .card-note .note-tag{color:var(--warning);font-weight:600;margin-right:4px}
   .frame-card{border:1px solid var(--line);border-radius:11px;min-width:0;overflow:hidden;background:var(--panel);--plane-height:0px}
   .frame-card:target{border-color:var(--accent)}
   .card-head{padding:6px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
@@ -707,6 +743,7 @@ const documentStyles = `
   .card-head .origin strong{flex:none;max-width:75%}
   .card-meta{display:flex;gap:8px;align-items:center;white-space:nowrap;flex:none}
   .role-label{font-size:10px;color:var(--accent);background:var(--nav-tint);border-radius:999px;padding:1px 7px}
+  .role-exempt{color:var(--warning);background:color-mix(in srgb,var(--warning) 14%,transparent)}
   button{font:inherit;color:inherit}
   .enlarge,.zoom-actions button,.zoom-modes button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:4px 9px;
     border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12px;white-space:nowrap}
@@ -761,7 +798,7 @@ const documentStyles = `
   .zoom-stage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--well);border-radius:7px}
   .zoom-surface{width:max(100%,calc(var(--plane-width) + 16px));min-height:max(100%,calc(var(--plane-height) + 16px));display:grid;place-items:center}
   @media(max-width:760px){.layout{padding-top:14px}.panes{gap:7px}.section-head h2{font-size:20px}.zoom-header{flex-wrap:wrap}}
-  @media(max-width:540px){.panes,[data-section="added"] .section-body{grid-template-columns:minmax(0,1fr)}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  @media(max-width:540px){.panes,[data-section="added"] .section-body,[data-section="selected"] .section-body{grid-template-columns:minmax(0,1fr)}.masthead-inner{grid-template-columns:minmax(0,1fr) auto;gap:8px}
     .revisions,.commit-index-meta{display:none}.theme-toggle{border-left:0;padding-left:0}.commit-title-row{flex-wrap:wrap}.commit-range{margin-left:0}h1{font-size:15px}h1 span{font-size:11px}
     .section-head{margin-bottom:10px}.zoom-panes{grid-template-columns:1fr}.zoom-actions{flex-wrap:wrap}}
 `;
