@@ -1,4 +1,6 @@
 import { Frame, Icon } from 'adg';
+import AdgBrandDark from '../art/adg-brand-dark.svg';
+import AdgBrandLight from '../art/adg-brand.svg';
 import { Button } from '../components/button';
 import { Field } from '../components/field';
 import { IconButton } from '../components/icon-button';
@@ -8,7 +10,11 @@ import { emptyStates, formatDesigns, hubCopy as copy, instances, projects } from
 export function HubBar() {
   return (
     <Toolbar>
-      <span class="px-2 text-section font-[650]">{copy.brand}</span>
+      <span class="flex items-center gap-2 pl-[6px] pr-2 text-section font-[650]">
+        <AdgBrandLight data-brand width={20} height={20} class="shrink-0 [[data-theme=dark]_&]:hidden" />
+        <AdgBrandDark data-brand width={20} height={20} class="hidden shrink-0 [[data-theme=dark]_&]:block" />
+        {copy.brand}
+      </span>
     </Toolbar>
   );
 }

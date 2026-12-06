@@ -13,8 +13,12 @@ button { font:inherit; color:inherit; border:0; cursor:pointer; }
 @keyframes hub-spin { to { transform:rotate(360deg); } }
 #hub { min-height:100dvh; padding:12px; display:flex; flex-direction:column; gap:32px; }
 .hub-top { display:flex; align-items:center; justify-content:space-between; width:100%; gap:12px; }
-.hub-bar { display:inline-flex; align-self:flex-start; align-items:center; height:44px; padding:6px; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
-.hub-bar span { padding:0 8px; font-size:var(--text-section); font-weight:650; }
+.hub-bar { display:inline-flex; align-self:flex-start; align-items:center; gap:8px; height:44px; padding:6px 14px 6px 12px; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
+.hub-bar span { font-size:var(--text-section); font-weight:650; }
+.hub-mark { display:block; flex:none; width:20px; height:20px; }
+.hub-mark .mark-dark { display:none; }
+:root[data-theme="dark"] .hub-mark .mark-light { display:none; }
+:root[data-theme="dark"] .hub-mark .mark-dark { display:inline; }
 .hub-actions { display:inline-flex; align-items:center; height:44px; padding:6px; border-radius:var(--radius-panel); background:var(--surface); box-shadow:var(--shadow-float); }
 .hub-icon-button { display:grid; place-items:center; width:var(--control-size); height:var(--control-size); padding:0; border-radius:var(--radius-row); background:none; color:var(--text-secondary); }
 .hub-icon-button:hover, .hub-icon-button[aria-expanded="true"] { background:var(--surface-sunken); color:var(--text); }
