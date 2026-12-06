@@ -175,7 +175,7 @@ For routine changes that do not alter the visual direction:
 
 Follow the toolkit's [direction exploration procedure](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#direction-exploration) and [study styling](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#study-styling).
 
-1. Write or refresh `design/direction.md`. Build, check, and render the study set. Send the brief, baseline, and evidence for independent critique.
+1. Write or refresh `design/direction.md`. Build and check the study set. Verify unbound `design/studies/` frames with `adg render --theme=both` and `adg review`, skipping `adg compare`. Send the brief, baseline, and evidence for independent critique.
 2. Share the standalone ADG review and the viewer board for pinned comments. **Hard stop:** wait for the user's selection before translation. Record their choice and preserve the approved exemplar renders.
 3. Translate the selection and follow the toolkit's per-surface loop for extensions. Use `data.expressiveFrames` to identify the proposed signature frames for user approval. Begin Route 2 only after that approval.
 
