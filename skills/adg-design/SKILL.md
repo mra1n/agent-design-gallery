@@ -167,11 +167,11 @@ For routine changes that do not alter the visual direction:
 
 ## Route 5: Explore and select an art direction
 
-1. **Write the brief first.** Keep `design/direction.md` project-owned and current. Include audience and context, three adjectives, one visual concept or metaphor, 3–5 reference links with a takeaway for each, anti-references, 2–3 signature moves, and a short Decisions section with chosen and rejected directions and reasons. Replace stale decisions. Keep third-party reference images out of Git and store local screenshots in the task's runs directory.
-2. **Make 4–6 divergent studies.** Assign each a distinct position on typography voice, density, color temperature and contrast, shape language, and metaphor. Keep the same 2–3 named key frames and real fixture content across every study. Follow [study styling](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#study-styling) for scoped theme overrides and offline display fonts. Run `adg check --read-only --json` and `adg render --theme=both` for the studies.
-3. **Get independent critique.** Give a fresh-context agent or subagent the brief and the rendered PNGs. Ask for additive scores per frame (0–2 each) for one focal point, hierarchy contrast between levels, spacing rhythm, a memorable signature element, fidelity to the adjectives, and avoidance of anti-references. Ask for the top three changes, tied to frames and criteria. Use at most two revision rounds by default and a third only when the decision needs more evidence.
-4. **Get human selection.** Share standalone `adg review --base="$base" --max-frames=0 --json` HTML and the viewer board for pinned comments. Wait for the selection and record the reasons in Decisions.
-5. **Translate the selection.** Put the selected display type, palette and effects into expressive token groups in `design/tokens.css`. Use two or three `expressive="<moment>"` signature moments and keep routine screens on the kit. Create `proposed` production frames and delete the studies in the same change. Request human approval through the review and board comments, using `data.expressiveFrames` to identify every affected signature frame before Route 2.
+Follow the toolkit's [direction exploration procedure](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#direction-exploration) and [study styling](https://github.com/whzxc/agent-design-gallery/blob/main/docs/design-toolkit.md#study-styling).
+
+1. Write or refresh `design/direction.md`. Build, check, and render the study set. Send the brief, baseline, and evidence for independent critique.
+2. Share the standalone ADG review and the viewer board for pinned comments. **Hard stop:** wait for the user's selection before translation. Record their choice and preserve the approved exemplar renders.
+3. Translate the selection and follow the toolkit's per-surface loop for extensions. Use `data.expressiveFrames` to identify the proposed signature frames for user approval. Begin Route 2 only after that approval.
 
 ## Guardrails
 
