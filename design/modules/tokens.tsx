@@ -1,6 +1,6 @@
 import { Frame, Icon } from 'adg';
 import { Panel } from '../components/panel';
-import { tokenGroups, tokenSource, type TokenGroup } from '../fixtures/tokens';
+import { displayTypeSpecimen, tokenGroups, tokenSource, type TokenGroup } from '../fixtures/tokens';
 
 const boardSurfaces = [
   ['--canvas', '#ecece9', '#121212'],
@@ -235,11 +235,13 @@ function SwatchGroup({
 export function TokenBoardPreview({
   project = 'agent-design-gallery',
   source = tokenSource,
-  tokenCount = 34,
+  displayType = false,
+  tokenCount = displayType ? 35 : 34,
   width = 1120,
 }: {
   project?: string;
   source?: string;
+  displayType?: boolean;
   tokenCount?: number;
   width?: number;
 }) {
@@ -268,6 +270,13 @@ export function TokenBoardPreview({
       </TokenBoardSection>
       <TokenBoardSection title="Type" source={source}>
         <div class="flex flex-col">
+          {displayType && (
+            <div class="grid grid-cols-[minmax(0,1fr)_64px] items-baseline gap-x-4 gap-y-2 border-b border-border py-4">
+              <code class="col-span-full font-mono text-meta [overflow-wrap:anywhere]">{displayTypeSpecimen.name}</code>
+              <span class="font-serif text-[64px] leading-[1.04] font-semibold">The quick brown fox</span>
+              <small class="text-right font-mono text-caption text-text-tertiary">{displayTypeSpecimen.metrics}</small>
+            </div>
+          )}
           {boardTypeScale.map(([name, size, sizeClass]) => (
             <div class="grid grid-cols-[140px_minmax(0,1fr)_64px] items-baseline gap-4 border-b border-border py-[6px]">
               <code class="font-mono text-meta">{name}</code>
@@ -311,7 +320,7 @@ export function TokenBoardPreview({
 export default () => [
   <Frame name="token-board">
     <div class="bg-canvas p-6">
-      <TokenBoardPreview />
+      <TokenBoardPreview displayType />
     </div>
   </Frame>,
   <Frame name="token-catalog">

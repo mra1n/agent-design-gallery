@@ -23,6 +23,8 @@ const tokenStyles = `
 [data-adg-image-swatch="pattern"]>span{background-repeat:repeat;background-size:auto}
 [data-adg-type-scale]{display:flex;flex-direction:column}
 [data-adg-type-row]{display:grid;grid-template-columns:160px minmax(0,1fr) 160px;align-items:baseline;gap:24px;padding:16px 0;border-bottom:1px solid var(--border,#deded9)}
+[data-adg-type-row="display"]{grid-template-columns:minmax(0,1fr) 160px;row-gap:8px}
+[data-adg-type-row="display"]>code{grid-column:1/-1}
 [data-adg-type-row]>small{text-align:right}
 [data-adg-family-grid]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
 [data-adg-family]{padding:16px 20px;border-radius:var(--radius-card,var(--radius-menu,12px));background:var(--canvas,#f0f0ee)}
@@ -162,7 +164,8 @@ export function tokenBoard(source, css, { projectName = 'Design library', patter
       const family = [`--family-${role}`, `--font-${role}`].find(key => tokens.light.has(key)) ?? displayFamily;
       const style = `font-size:var(${name});line-height:${line ? `var(${line})` : '1.4'};font-weight:${weight ? `var(${weight})` : '400'}${family ? `;font-family:var(${family})` : ''}`;
       const metrics = [name, line, weight].filter(Boolean).map(key => key === name ? escape(tokens.light.get(key)) : `<span data-specimen="${escape(`${source}#${key}`)}">${escape(tokens.light.get(key))}</span>`).join(' / ');
-      return article(name, `<code>${escape(name)}</code><span style="${escape(style)}">The quick brown fox</span><small>${metrics}</small>`, ' data-adg-type-row');
+      return article(name, `<code>${escape(name)}</code><span style="${escape(style)}">The quick brown fox</span><small>${metrics}</small>`,
+        role.startsWith('display-') ? ' data-adg-type-row="display"' : ' data-adg-type-row');
     };
     const paired = new Set((categories.get('type') ?? []).flatMap(name => {
       const role = name.replace(/^--(?:font-size|text)-/, '');

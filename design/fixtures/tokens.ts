@@ -91,3 +91,8 @@ export const geometryGroups: TokenGroup[] = tokenGroups.flatMap(group => {
 });
 
 export const tokenSource = 'design/tokens.css';
+
+export const displayTypeSpecimen = {
+  name: '--text-display-workspace-overview-heading',
+  metrics: '64px / 1.04 / 600',
+};
