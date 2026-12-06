@@ -68,11 +68,13 @@ function resolveLayerFiles(config, layers, directories, allDiscovered) {
   };
 }
 
-function defaultSelectionLabel({ title, exempt, proposed, groupTitles, resolvedLayers, positionalCount, singleSourceLabel }) {
+function defaultSelectionLabel({ title, exempt, proposed, kinds = [], groupTitles, resolvedLayers, positionalCount, singleSourceLabel }) {
   if (title) return title;
   if (exempt && proposed) return 'Proposed capture exemptions';
   if (exempt) return 'Capture exemptions';
   if (proposed) return 'Proposed frames';
+  if (kinds.length === 1) return `${kinds[0].charAt(0).toUpperCase() + kinds[0].slice(1)} frames`;
+  if (kinds.length > 1) return `${kinds.map(item => item.charAt(0).toUpperCase() + item.slice(1)).join(' & ')} frames`;
   if (groupTitles.length === 1) return groupTitles[0];
   if (groupTitles.length > 1) return `${groupTitles.length} groups`;
   if (resolvedLayers.length === 1) return resolvedLayers[0].charAt(0).toUpperCase() + resolvedLayers[0].slice(1);
@@ -86,6 +88,7 @@ export async function collectSelection(config, {
   frames = [],
   groups = [],
   layers = [],
+  kinds = [],
   exempt = false,
   proposed = false,
   title,
@@ -180,6 +183,7 @@ export async function collectSelection(config, {
 
   const allowedFiles = new Set(candidateFiles);
   const frameFilter = frames.length ? new Set(frames) : null;
+  const kindFilter = kinds.length ? new Set(kinds) : null;
   const matchedFrameFlags = new Set();
   const ordered = [];
   const seenFrames = new Set();
@@ -188,6 +192,7 @@ export async function collectSelection(config, {
     if (seenFrames.has(entryKey)) return;
     if (exempt && !activeExemptionMap.has(entryKey)) return;
     if (proposed && !frame.proposed) return;
+    if (kindFilter && !kindFilter.has(frame.kind ?? 'screen')) return;
     if (frameFilter && !frameFilter.has(frame.name)) return;
     if (frameFilter) matchedFrameFlags.add(frame.name);
     seenFrames.add(entryKey);
@@ -195,6 +200,7 @@ export async function collectSelection(config, {
       source,
       frame: frame.name,
       builtFrame: frame,
+      kind: frame.kind ?? null,
       proposed: frame.proposed ?? null,
       expressive: frame.expressive ?? null,
       note: frame.note ?? null,
@@ -288,10 +294,12 @@ export async function collectSelection(config, {
     .map(item => ({ source: item.source, frame: item.frame, reason: item.exemptReason }));
 
   const singleSource = positionalFiles.size === 1 ? relative(config, [...positionalFiles][0]) : null;
+  const uniqueKinds = [...new Set(kinds)];
   const label = defaultSelectionLabel({
     title: title?.trim() || null,
     exempt,
     proposed,
+    kinds: uniqueKinds,
     groupTitles: groupScope?.titles ?? [],
     resolvedLayers: layerScope?.layers ?? [],
     positionalCount: positionalFiles.size,
@@ -315,6 +323,7 @@ export async function collectSelection(config, {
       frames: frames.slice(),
       groups: groupScope?.titles ?? [],
       layers: layerScope?.layers ?? [],
+      kinds: uniqueKinds,
       exempt: Boolean(exempt),
       proposed: Boolean(proposed),
     },

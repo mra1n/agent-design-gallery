@@ -64,7 +64,7 @@ function cardHtml(card, index, codex) {
     <header class="card-head">
       <h2 id="embed-frame-${index}">${origin.href
         ? `<a href="${escape(origin.href)}" target="_blank" rel="noopener">${title}</a>` : title}</h2>
-      ${badge ? `<span class="badge">${badge}</span>` : ''}${card.exemptReason ? '<span class="badge">Exempt</span>' : ''}${commitBadge}
+      ${badge ? `<span class="badge">${badge}</span>` : ''}${card.kind === 'specimen' ? '<span class="badge">Specimen</span>' : card.kind === 'host' ? '<span class="badge">Host</span>' : ''}${card.exemptReason ? '<span class="badge">Exempt</span>' : ''}${commitBadge}
       ${card.expressive ? `<span class="badge">Signature moment · ${escape(card.expressive)}</span>` : ''}
       <div class="card-actions">
         ${iconButton('maximize-2', 'Enlarge ' + origin.frame, 'data-enlarge', { codex })}

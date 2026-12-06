@@ -33,6 +33,10 @@ export function inspectCaptureExemptions(config, map, { sources, built, bindings
       report('OWNER_CAPTURE_EXEMPTION_STALE', 'Frame now declares capture or fixture metadata. Remove the exemption.');
       continue;
     }
+    if (target.kind === 'specimen' || target.kind === 'host') {
+      report('OWNER_CAPTURE_EXEMPTION_STALE', `Frame declares kind "${target.kind}" and is not a temporary capture exemption. Remove the exemption.`);
+      continue;
+    }
     active.push(entry);
   }
   return { active, findings };

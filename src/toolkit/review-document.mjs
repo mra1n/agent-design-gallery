@@ -230,6 +230,7 @@ function cardHtml(card, role, theme, headingTag = 'h3') {
     <header class="card-head">
       <${headingTag} id="${id}-title">${originHtml(card.origin)}</${headingTag}>
       <div class="card-meta">${role ? `<span class="role-label">${role}</span>` : ''}
+        ${card.kind === 'specimen' ? '<span class="role-label">Specimen</span>' : card.kind === 'host' ? '<span class="role-label">Host</span>' : ''}
         ${card.proposed ? `<span class="role-label">Proposed · ${escape(card.proposed)}</span>` : ''}
         ${card.exemptReason ? '<span class="role-label role-exempt">Exempt</span>' : ''}
         ${card.expressive ? `<span class="role-label">Signature moment · ${escape(card.expressive)}</span>` : ''}

@@ -28,7 +28,7 @@ export function blockForAsset(asset) {
     title: filename === 'index.tsx' ? asset.path.split('/').at(-2) : filename.replace(/\.(tsx|svg|mmd)$/, ''),
     modified: asset.modified, modifiedAt: asset.modifiedAt, previewCrop,
     frames: parts.map(part => ({
-      id: part.id, name: part.name, note: part.note, proposed: part.proposed, proposal: part.proposed,
+      id: part.id, name: part.name, kind: part.kind, note: part.note, proposed: part.proposed, proposal: part.proposed,
       w: part.width, h: part.height,
       crop: { x: part.x, y: part.y, w: part.width, h: part.height },
     })),
@@ -68,8 +68,10 @@ function layoutSection(section, width, y, columns = boardGeometry.columns) {
     const x = g.label + g.sectionGap + column * columnWidth;
     const wellWidth = span * columnWidth - g.columnGap;
     const wellHeight = Math.max(g.wellMinHeight, frame.h + g.wellY * 2);
+    const kindTag = frame.kind === 'specimen' ? 'Specimen' : frame.kind === 'host' ? 'Host' : '';
+    const captionMeta = [kindTag, frame.note, frame.proposed && `Proposed: ${frame.proposed}`].filter(Boolean).join(' · ');
     const captionHeight = lineCount(frame.name, wellWidth, 7.2) * g.metaLine +
-      (frame.note || frame.proposed ? 2 + lineCount([frame.note, frame.proposed && `Proposed: ${frame.proposed}`].filter(Boolean).join(' · '), wellWidth, 6.5) * g.metaLine : 0);
+      (captionMeta ? 2 + lineCount(captionMeta, wellWidth, 6.5) * g.metaLine : 0);
     const well = { x, y: rowY, w: wellWidth, h: wellHeight };
     const caption = { x, y: rowY + wellHeight + g.captionGap, w: wellWidth, h: captionHeight };
     rowHeight = Math.max(rowHeight, wellHeight + g.captionGap + captionHeight);

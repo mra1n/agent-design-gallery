@@ -1,7 +1,8 @@
 export type Content = unknown;
 export type Capture = ({ region: string; selector?: never; page?: never } | { selector: string; region?: never; page?: never } | { page: true; region?: never; selector?: never }) & { viewport?: string; origin?: string; clicks?: string[] };
 export interface FrameParent { source: string; frame: string; selector: string }
-export interface FrameProps { name: string; width?: number; height?: number; fixture?: string; capture?: Capture; parent?: FrameParent; note?: string; locale?: string; proposed?: string; expressive?: string; children?: Content }
+export type FrameKind = 'screen' | 'specimen' | 'host';
+export interface FrameProps { name: string; kind?: FrameKind; width?: number; height?: number; fixture?: string; capture?: Capture; parent?: FrameParent; note?: string; locale?: string; proposed?: string; expressive?: string; children?: Content }
 export interface IconProps { "data-adg-id"?: string; name: string; size?: number; class?: string }
 export function Frame(props: FrameProps): JSX.Element;
 export function Icon(props: IconProps): JSX.Element;

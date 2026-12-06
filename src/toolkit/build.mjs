@@ -71,6 +71,16 @@ function validateFrame(frame, study) {
     catch { throw Error('Invalid Frame locale; use a BCP 47 language tag.'); }
   }
   if (frame.proposed !== undefined && (typeof frame.proposed !== 'string' || !frame.proposed.trim())) throw Error('Invalid Frame proposed; use a nonempty review scope string');
+  if (frame.kind !== undefined) {
+    if (study || !['screen', 'specimen', 'host'].includes(frame.kind))
+      throw Error('Invalid Frame kind; use "screen", "specimen", or "host" on a production Frame');
+    if (frame.kind !== 'screen') {
+      if (frame.fixture !== undefined || frame.capture !== undefined)
+        throw Error(`Frame kind "${frame.kind}" cannot declare fixture or capture; omit kind for comparable screen frames`);
+      if (typeof frame.note !== 'string' || !frame.note.trim())
+        throw Error(`Frame kind "${frame.kind}" requires a nonempty note explaining its scope`);
+    }
+  }
   if (frame.expressive !== undefined) {
     if (study || typeof frame.expressive !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(frame.expressive))
       throw Error('Invalid Frame expressive; use a short kebab-case moment name on a production Frame');

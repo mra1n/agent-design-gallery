@@ -238,11 +238,12 @@ async function writePair(output, pair, thresholds, reviewImages, reviewFormat, s
     beforeSize, afterSize, parent: pair.parent ?? null, snapshots: pair.snapshots ?? null, pixels: pair.pixels,
     verdict: reasons.length ? 'changed' : pair.parent ? 'structural' : 'identical', reasons,
     note: { before: row.before?.note ?? null, after: row.after?.note ?? null },
+    kind: row.after?.kind ?? row.before?.kind ?? null,
     proposed: row.after?.proposed ?? row.before?.proposed ?? null,
     ...(row.expressiveReview ? { expressive: row.after?.expressive ?? row.before?.expressive,
       expressiveChanged: true } : {}),
-    metadata: { before: row.before ? { locale: row.before.locale ?? null, proposed: row.before.proposed ?? null, fixture: row.before.fixture ?? null, capture: row.before.capture ?? null } : null,
-      after: row.after ? { locale: row.after.locale ?? null, proposed: row.after.proposed ?? null, fixture: row.after.fixture ?? null, capture: row.after.capture ?? null } : null }, paths,
+    metadata: { before: row.before ? { kind: row.before.kind ?? null, locale: row.before.locale ?? null, proposed: row.before.proposed ?? null, fixture: row.before.fixture ?? null, capture: row.before.capture ?? null } : null,
+      after: row.after ? { kind: row.after.kind ?? null, locale: row.after.locale ?? null, proposed: row.after.proposed ?? null, fixture: row.after.fixture ?? null, capture: row.after.capture ?? null } : null }, paths,
   };
   const pngSummary = reviewFormat === 'png';
   const omitDifference = pngSummary || ['embed', 'rows'].includes(reviewFormat) || Boolean(skipDifference);

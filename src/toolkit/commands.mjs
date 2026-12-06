@@ -269,7 +269,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
     check(config, args, options, log, error, { launchBrowser, session: selected }));
   const started = performance.now(), write = !options['read-only'] && !options['source-only'];
   const data = { project: config.root, readOnly: !write, complete: false, impact: session?.selection ?? null, sources: [], summary: { sources: 0, frames: 0, evaluations: 0, problems: 0 }, findings: [], proposed: [] };
-  const compareCoverage = typeof config.compare?.fixture === 'function' ? { surfaceFrames: 0, covered: 0, exempt: 0, missing: 0, invalid: 0 } : null;
+  const compareCoverage = typeof config.compare?.fixture === 'function' ? { surfaceFrames: 0, covered: 0, exempt: 0, missing: 0, invalid: 0, specimen: 0, host: 0 } : null;
   if (compareCoverage) data.compareCoverage = compareCoverage;
   const invalidFixtures = new Set();
   const warnings = [], humanProblems = new Set(), findingKeys = new Set(), graph = {};
@@ -598,6 +598,10 @@ export async function check(config, args = [], options = {}, log = console.log, 
         const baseFrames = session?.views[0].built.get(source)?.frames;
         for (const frame of built.frames) {
           if (frame.proposed || (options.frame !== undefined && options.frame !== frame.name)) continue;
+          if (frame.kind === 'specimen' || frame.kind === 'host') {
+            compareCoverage[frame.kind]++;
+            continue;
+          }
           const exempt = exemptFrames.has(captureExemptionKey({ source, frame: frame.name }));
           const missing = !exempt && (!frame.fixture || !frame.capture);
           compareCoverage.surfaceFrames++;
@@ -606,7 +610,7 @@ export async function check(config, args = [], options = {}, log = console.log, 
           const required = policy === 'error' || (policy !== 'warn' && session && !baseFrames?.some(previous => previous.name === frame.name));
           const metadata = !frame.fixture && !frame.capture ? 'fixture and capture' : !frame.fixture ? 'fixture' : 'capture';
           emit({ code: 'COMPARE_FIXTURE_MISSING', source, frame: frame.name, warning: !required, line: null, column: null,
-            message: `Add ${metadata}, declare a capture exemption, or mark the frame as proposed.` });
+            message: `Add ${metadata}, set kind="specimen" or kind="host" with a note, declare a temporary capture exemption, or mark the frame as proposed.` });
         }
       }
     }
@@ -623,8 +627,8 @@ export async function check(config, args = [], options = {}, log = console.log, 
         }
         if (layer === top && !hasBinding(source)) add({ code: 'OWNER_SURFACE_UNBOUND', message: `Surface source has no whole-source implementation binding; add a binding without part`, line: null, column: null }, path.join(config.root, source));
         if (layer === top) for (const frame of built.frames) {
-          if (frame.proposed || (frame.fixture && frame.capture) || exemptFrames.has(captureExemptionKey({ source, frame: frame.name }))) continue;
-          add({ code: 'OWNER_SURFACE_FRAME_UNCAPTURED', message: `Surface frame ${frame.name} needs fixture and capture, a reasoned capture exemption, or a proposed review scope`, line: null, column: null }, path.join(config.root, source), frame.name);
+          if (frame.proposed || frame.kind === 'specimen' || frame.kind === 'host' || (frame.fixture && frame.capture) || exemptFrames.has(captureExemptionKey({ source, frame: frame.name }))) continue;
+          add({ code: 'OWNER_SURFACE_FRAME_UNCAPTURED', message: `Surface frame ${frame.name} needs fixture and capture, kind="specimen" or kind="host" with a note, a temporary capture exemption, or a proposed review scope`, line: null, column: null }, path.join(config.root, source), frame.name);
         }
       }
     }

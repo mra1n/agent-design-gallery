@@ -146,7 +146,7 @@ function buildHtmlReview(model, data, built, theme, locate, format, target, omit
       const difference = !embed && !omitDifference && changed ? entry.themes.find(item => item.theme === theme)?.images.difference : null;
       return { index, source: entry.source, frame: entry.frame, status: entry.status, change: entry.change, origin: locate(entry),
         previousOrigin: entry.previousSource && locate(row.before), before, after, difference, differentPixels: row.pixels?.differentPixels,
-        proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null };
+        kind: row?.kind ?? null, proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null };
     });
     const report = { title: model.label, theme, themePreference, base: model.base.sha, head: model.current.head, currentKind: model.current.kind, counts: model.counts, cards,
       omitted: allEntries.length - entries.length, unpreviewed,
@@ -226,7 +226,7 @@ function buildCommitsHtmlReview(commitRuns, label, theme, viewer, config, format
         index: cards.length, source: entry.source, frame: entry.frame, status: entry.status, change: entry.change,
         origin: run.locate(entry), previousOrigin: entry.previousSource && run.locate(row.before),
         before, after, difference, differentPixels: row.pixels?.differentPixels,
-        proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null,
+        kind: row?.kind ?? null, proposed: row?.proposed ?? null, expressive: entry.expressive, note: row?.note?.after ?? row?.note?.before ?? null,
         commit: run.commit,
       };
       cards.push(card);
@@ -368,6 +368,7 @@ function buildSelectionHtmlReview(selection, projectLabel, theme, locate, format
       before: null,
       after: compileFrame({ source: item.source, frame: item.frame }, item.size, 'after'),
       difference: null,
+      kind: item.kind,
       proposed: item.proposed,
       expressive: item.expressive,
       note: item.note,
@@ -409,6 +410,7 @@ async function runSelectionReview(config, values, { log, sources, format, target
     frames: values.frame ?? [],
     groups: values.group ?? [],
     layers: values.layer ?? [],
+    kinds: values.kind ?? [],
     exempt: Boolean(values.exempt),
     proposed: Boolean(values.proposed),
     title: values.title,
@@ -451,6 +453,7 @@ async function runSelectionReview(config, values, { log, sources, format, target
       frame: item.frame,
       width: item.size.width,
       height: item.size.height,
+      kind: item.kind ?? 'screen',
       proposed: item.proposed,
       expressive: item.expressive,
       exemptReason: item.exemptReason,

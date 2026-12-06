@@ -78,7 +78,9 @@ Do not redraw unrelated screens. Scope the change to the target feature or compo
    # Commit-to-commit or selected-commits review without reading the working tree:
    adg review --base="$base" --head=HEAD --no-difference --json
    adg review --commit=<rev1> --commit=<rev2> --no-difference --json
-   # Stock frame-set review without a Git diff (source#frame batches, chapters, layers, --exempt, --proposed):
+   # Stock frame-set review without a Git diff (source#frame batches, chapters, layers, --kind, --exempt, --proposed):
+   adg review --kind=specimen --out=<output>/specimens.html --json
+   adg review --kind=host --out=<output>/host.html --json
    adg review --exempt --out=<output>/exempt.html --json
    adg review surfaces/a.tsx#f1 surfaces/b.tsx#f2 --title="Batch 1" --json
    adg review --group=<chapter> --proposed --json

@@ -230,6 +230,7 @@ function selectionSheetHtml(review, theme, designDirs = { after: 'design' }) {
     const size = Number.isFinite(width) && width > 0 ? ` style="width:${width}px"` : '';
     const image = entry.image?.startsWith('data:image/png;base64,') ? `<img src="${escapeHtml(entry.image)}" alt=""${size}>` : '';
     const tags = [
+      entry.kind === 'specimen' ? 'Specimen' : entry.kind === 'host' ? 'Host' : '',
       entry.proposed ? `Proposed · ${escapeHtml(entry.proposed)}` : '',
       entry.exemptReason ? 'Exempt' : '',
       entry.expressive ? `Signature moment · ${escapeHtml(entry.expressive)}` : '',

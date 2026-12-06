@@ -346,7 +346,7 @@ async function prepareSource(asset, built, theme, signal) {
         ? built.css
         : (sourceStyle?.textContent ?? '');
       content.append(style,shell.cloneNode(true));
-      parts.push({id:String(index),name:form.name,note:form.note,proposed:form.proposed,width:box.width,height:box.height,elements,markup:new XMLSerializer().serializeToString(content)});
+      parts.push({id:String(index),name:form.name,kind:form.kind,note:form.note,proposed:form.proposed,width:box.width,height:box.height,elements,markup:new XMLSerializer().serializeToString(content)});
       endFrame?.();
     }
     const wrapWidth = built.component ? componentWrapWidth(parts) : Infinity;

@@ -81,7 +81,9 @@ export function createBoardLayer(viewport, onSource, { onSelectFrame, onFocusFra
           caption.dataset.frameName = specimen.name;
           caption.dataset.frameSource = section.asset;
           caption.style.cssText = `left:${section.x+specimen.caption.x}px;top:${section.y+specimen.caption.y}px;width:${specimen.caption.w}px`;
-          caption.innerHTML = `<span>${escape(specimen.name)}</span><small>${escape(specimen.note)}${specimen.proposal ? ` · Proposed: ${escape(specimen.proposal)}` : ''}</small>`;
+          const kindTag = specimen.kind === 'specimen' ? 'Specimen' : specimen.kind === 'host' ? 'Host' : '';
+          const meta = [kindTag, specimen.note, specimen.proposal && `Proposed: ${specimen.proposal}`].filter(Boolean).join(' · ');
+          caption.innerHTML = `<span>${escape(specimen.name)}</span><small>${escape(meta)}</small>`;
           node.append(caption);
         }
         return node;
