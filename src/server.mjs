@@ -1,3 +1,5 @@
+import { sceneCatalog, scenePath } from './toolkit/scene-provider.mjs';
+import { createSceneCapture } from './toolkit/scene-capture.mjs';
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 // License: Adapted from ARC's MIT License tooling/design-server.mjs.
@@ -214,17 +216,18 @@ export async function startServer({
     }
     if (!(await stat(next)).isDirectory())
       throw new CliError('DIRECTORY_NOT_FOUND', "Choose a directory containing SVG files.");
-    const hasTokens = (await readdir(next)).includes(tokenFile);
     const project = await loadConfig(next);
+    const scenesOnly = project.sceneProvider && next === project.root && !existsSync(project.design);
+    const hasTokens = !scenesOnly && (await readdir(next)).includes(tokenFile);
     if (hasTokens && !readOnly) refreshTypes(project.design === next ? project : { design: next });
-    const nextSources = project.design === next ? project.sources : sourceDirectories({design:next});
+    const nextSources = scenesOnly ? [] : project.design === next ? project.sources : sourceDirectories({design:next});
     const cacheDirectory = path.join(stateDirectory, 'cache');
     await mkdir(cacheDirectory, { recursive: true });
     cacheRoot = await realpath(cacheDirectory);
-    const { files: nextFiles, codePaths: nextCode, sidecars } = await collectProject(next, {
+    const { files: nextFiles, codePaths: nextCode, sidecars } = scenesOnly ? { files: new Map(), codePaths: new Set(), sidecars: new Set() } : await collectProject(next, {
       project, sourceNames: nextSources, cacheRoot, previousFiles: files, reuseAssets: next === root,
     }),
-      nextGroups = await readGroups(next, nextSources);
+      nextGroups = scenesOnly ? [] : await readGroups(next, nextSources);
 
     const cacheBase=path.join(cacheRoot,digest(next));
     const nextStore=await createBuildStore({stateDirectory,config:{...project,design:next,sources:nextSources,sourceFiles:[...nextCode].sort()},cacheDirectory:path.join(cacheBase,'build')});
@@ -235,7 +238,7 @@ export async function startServer({
       if(nextFiles.has(built.path)) {knownBuilds.set(built.path,built);Object.assign(nextFiles.get(built.path),{hash:built.hash,version:built.hash});frameCounts.set(built.path,built.frames.length);}
     }
     const cachePrefix = path.relative(next, cacheRoot).split(path.sep).join('/');
-    const nextWatcher = watchDirectory(next, { recursive: true }, (_event, filename) => {
+    const nextWatcher = scenesOnly ? null : watchDirectory(next, { recursive: true }, (_event, filename) => {
       if (filename && String(filename).split(path.sep).some(part => part.startsWith("."))) return;
       if (filename) {
         const name=String(filename).split(path.sep).join('/');
@@ -249,13 +252,14 @@ export async function startServer({
         80,
       );
     });
-    nextWatcher.on("error", (e) =>
+    nextWatcher?.on("error", (e) =>
       watcherError(e,'File'),
     );
     watcher?.close();
     watcher = nextWatcher;
     recent.reset();
-    activeProject=project;watchArch(project,next);watchKit(project,next);
+    activeProject=project;
+    if (!scenesOnly) { watchArch(project,next); watchKit(project,next); }
     root = next;
     motion.reset();
     await motion.indexMotion(project, next, sidecars, sidecars, true);
@@ -364,6 +368,8 @@ export async function startServer({
       }
     }
   }
+  const sceneCapture = createSceneCapture();
+  const sceneProvider = () => activeProject?.design === root || activeProject?.root === root ? activeProject?.sceneProvider : undefined;
   const baseManifest = () => ({
     directory: root ?? null,
     projectRoot: activeProject?.root ?? null,
@@ -394,6 +400,9 @@ export async function startServer({
   const contextFor=async url=>(await viewerVersion)+'|'+(url.searchParams.get('context')??'')+(url.searchParams.has('base')?'|base:'+url.searchParams.get('base'):'');
   async function manifest(url) {
     const data=baseManifest(),context=await contextFor(url), requested=url.searchParams.get('scope');
+    const implementation = sceneCatalog(sceneProvider());
+    data.assets.push(...implementation.assets);
+    data.groups = [...data.groups, ...implementation.groups];
     const fixtureScope=fixtures?.states[url.searchParams.get('fixture')]?.scope;
     const desired = fixtureScope ?? requested ?? 'all';
     if (data.tokenSource) {
@@ -645,7 +654,7 @@ export async function startServer({
           )
             state.views[key] = data.view;
           if (root && data.selection &&
-              (data.selection.path === null || files.has(data.selection.path))) {
+              (data.selection.path === null || (files.has(data.selection.path) || sceneProvider()?.scenes.some(scene => scenePath(scene.id) === data.selection.path)))) {
             state.selections[key] = {
               path: data.selection.path,
               form: typeof data.selection.form === 'string' ? data.selection.form : null,
@@ -692,6 +701,19 @@ export async function startServer({
         response.end(request.method==='HEAD'?undefined:content);return;
       }
       let content, type, etag;
+      const sceneRoute = /^\/scene-preview\/([a-z0-9][a-z0-9._-]{0,95})$/.exec(url.pathname);
+      if (sceneRoute && request.method === 'GET') {
+        if (request.headers['sec-fetch-site'] === 'cross-site') return json(response, 403, { error: 'Cross-site scene capture refused.' });
+        const provider = sceneProvider();
+        const scene = provider?.scenes.find(entry => entry.id === sceneRoute[1]);
+        if (!scene) return json(response, 404, { error: 'Scene not found.' });
+        const theme = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
+        const png = await sceneCapture.capture(provider, scene, theme);
+        if (response.destroyed) return;
+        response.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(png);
+        return;
+      }
       if (url.pathname === "/manifest") {
         content = JSON.stringify(await manifest(url));
         type = "application/json";
@@ -745,6 +767,7 @@ export async function startServer({
     let primary;
     for (const step of [
       async () => { watcher?.close(); },
+      async () => { await sceneCapture.close(); },
       async () => { archWatcher?.close(); },
       async () => { for (const entry of kitWatchers) entry.close(); kitWatchers = []; },
       async () => {
@@ -784,6 +807,7 @@ export async function startServer({
     cacheStats:()=>({builds:buildStore?.stats(),viewer:viewerCache?.stats()}),
     stats: () => {
       const entries = [...files.keys()].filter(name => /\.(tsx|mmd)$/.test(name) && !isFeatureInternal(name, sources));
-      return { sourceCount: entries.length, frameCount: entries.every(name => frameCounts.has(name)) ? entries.reduce((n, name) => n + frameCounts.get(name), 0) : null };
+      const sceneCount = sceneProvider()?.scenes.length ?? 0;
+      return { sourceCount: entries.length + sceneCount, frameCount: entries.every(name => frameCounts.has(name)) ? entries.reduce((n, name) => n + frameCounts.get(name), sceneCount) : null };
     } };
 }

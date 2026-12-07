@@ -13,8 +13,8 @@ export function previewTarget(options) {
   const targets = [asset, group, layer, tokens].filter(value => value !== undefined && value !== false);
   if (targets.length > 1 || (frame !== undefined && !asset) || targets.some(value => value === '') || frame === '')
     throw new CliError('USAGE_INVALID', 'Choose one of --asset, --group, --layer, or --tokens. --frame needs --asset.');
-  if (asset && (!/\.(tsx|svg|mmd)$/i.test(asset) || asset.includes('\\') || asset.split('/').some(part => !part || part === '.' || part === '..')))
-    throw new CliError('USAGE_INVALID', 'Use a design-relative .tsx/.svg or project-root-relative .mmd file path for --asset.');
+  if (asset && (!(/\.(tsx|svg|mmd)$/i.test(asset) || /^implementation\/[a-z0-9][a-z0-9._-]{0,95}\.scene$/.test(asset)) || asset.includes('\\') || asset.split('/').some(part => !part || part === '.' || part === '..')))
+    throw new CliError('USAGE_INVALID', 'Use a design-relative .tsx/.svg project-root-relative .mmd file path, or implementation scene path for --asset.');
   if (tokens && mode === 'path') throw new CliError('USAGE_INVALID', 'Use --mode=query for --tokens.');
   if(base!==undefined && !base.trim())throw new CliError('USAGE_INVALID', 'Set --base to a Git revision, for example HEAD.');
   return { asset, frame, group, layer, tokens, mode, ...(base!==undefined?{base}:{}) };

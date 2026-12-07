@@ -25,7 +25,7 @@ export function blockForAsset(asset) {
   const filename = asset.path.split('/').at(-1);
   return {
     asset: asset.path, path: asset.path, kind: 'flow',
-    title: filename === 'index.tsx' ? asset.path.split('/').at(-2) : filename.replace(/\.(tsx|svg|mmd)$/, ''),
+    title: asset.format === 'scene' ? asset.name : filename === 'index.tsx' ? asset.path.split('/').at(-2) : filename.replace(/\.(tsx|svg|mmd)$/, ''),
     modified: asset.modified, modifiedAt: asset.modifiedAt, previewCrop,
     frames: parts.map(part => ({
       id: part.id, name: part.name, kind: part.kind, note: part.note, proposed: part.proposed, proposal: part.proposed,
@@ -36,7 +36,7 @@ export function blockForAsset(asset) {
 }
 
 export function specimenPaintCrop(asset, crop) {
-  if (asset.layer?.toLowerCase() === 'surfaces' || asset.path.startsWith('surfaces/')) return crop;
+  if (asset.format === 'scene' || asset.layer?.toLowerCase() === 'surfaces' || asset.path.startsWith('surfaces/')) return crop;
   let left = crop.x - 24, right = crop.x + crop.width + 24;
   let top = crop.y - 32, bottom = crop.y + crop.height + 32;
   if (asset.component && asset.format !== 'tsx') for (const other of asset.parts) {

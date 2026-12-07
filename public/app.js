@@ -913,7 +913,7 @@ const projectSource = source => {
   return !prefix || source.startsWith(prefix + '/') ? source : prefix + '/' + source;
 };
 const designSource = source => sourcePrefix() && source.startsWith(sourcePrefix() + '/') ? source.slice(sourcePrefix().length + 1) : source;
-const commentable = source => !source?.endsWith('.mmd');
+const commentable = source => !/\.(mmd|scene)$/.test(source ?? '');
 const sectionBox = (board, block) => ({ x: board.x + block.x, y: board.y + block.y, width: block.w, height: block.h });
 const boardGroup = (thread, board) => board.layer === thread.anchor.layer && board.title === thread.anchor.chapter;
 let commentBoards = [];
@@ -1892,7 +1892,7 @@ async function applyManifest(data, force = false) {
   };
   for(let i=0;i<data.assets.length;i++) {
     const a=data.assets[i],key=sourceKey(a,versionTheme,data.directory);
-    const metadata=a.metadata?.[versionTheme]??metadataCache.get(key);
+    const metadata=a.format === 'scene' ? measuredMetadata(a) : a.metadata?.[versionTheme]??metadataCache.get(key);
     if(metadata){results[i]=decorateMetadata(a,metadata);metadataCache.set(key,metadata);}
   }
   let completed=results.filter(Boolean).length;
@@ -2159,6 +2159,8 @@ async function refresh(force = false) {
     data.scope ??= 'all';
     if (strictRoute && initialLink?.path && !data.assets.some(asset => asset.path === initialLink.path))
       throw Error(`Design link target ${initialLink.path} is outside this scope.`);
+    if (onlyFrame && data.assets.some(asset => asset.format === 'scene' && !asset.parts.some(part => part.name === onlyFrame)))
+      throw Error('Frame ' + onlyFrame + ' does not exist in ' + data.assets[0].path + '.');
     if (onlyFrame) data.assets = data.assets.map(asset => ({ ...asset, onlyFrame, metadata: null, metadataRefs: null, previewIds: null }));
     await applyManifest(data, force);
     error("");

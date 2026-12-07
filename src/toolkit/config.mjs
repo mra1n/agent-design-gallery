@@ -1,3 +1,4 @@
+import { normalizeSceneProvider } from './scene-provider.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { CliError } from '../cli-output.mjs';
@@ -134,8 +135,9 @@ export async function loadConfig(cwd = process.cwd(), { checkVersion = true, dis
   if (typeof config.arch === 'string' && (path.isAbsolute(config.arch) || path.relative(root,path.resolve(root,config.arch)).startsWith('..'))) throw new CliError('CONFIG_INVALID', 'Set arch to a project-root-relative directory in adg.config.mjs');
   const arch = config.arch === false ? false : path.resolve(root,config.arch ?? 'arch');
   const design=path.resolve(root,config.design??'design');
+  const sceneProvider = normalizeSceneProvider(config.sceneProvider);
   const kit = normalizeKitConfig(config.kit, root);
   const sourceHygiene = config.check?.sourceHygiene === undefined ? undefined :
     (await import('./source-hygiene.mjs')).normalizeSourceHygiene(config.check.sourceHygiene);
-  return { root, name: config.name ?? path.basename(root), requires: config.requires ?? null, compatible, archDirectory: arch, arch: arch && (config.arch !== undefined || archFiles(arch).length) ? arch : false, sources: sourceDirectories({...config,design}), design, output: path.resolve(root, config.output ?? 'output/design'), check:{archMaxEdges:30,importDirection:true,strictLayers:false,strictMotion:false,lifecycle:false,singleConsumer:true,...config.check,...(sourceHygiene ? { sourceHygiene } : {})}, compare, diff: resolveDiffPolicy(config.diff), ...(kit ? { kit } : {}) };
+  return { root, name: config.name ?? path.basename(root), requires: config.requires ?? null, compatible, archDirectory: arch, arch: arch && (config.arch !== undefined || archFiles(arch).length) ? arch : false, sources: sourceDirectories({...config,design}), design, output: path.resolve(root, config.output ?? 'output/design'), check:{archMaxEdges:30,importDirection:true,strictLayers:false,strictMotion:false,lifecycle:false,singleConsumer:true,...config.check,...(sourceHygiene ? { sourceHygiene } : {})}, compare, diff: resolveDiffPolicy(config.diff), sceneProvider, ...(kit ? { kit } : {}) };
 }

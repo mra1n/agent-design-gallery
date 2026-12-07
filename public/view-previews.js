@@ -73,6 +73,7 @@ export function createPreviews({ readState, visible, requestDraw, error }) {
     return promise;
   }
   async function sourceFor(asset,theme) {
+    if (asset.format === 'scene') return asset;
     const key=sourceKey(asset,theme),cached=prepared.get(key);
     if(cached?.source)return cached;
     if(preparingSources.has(key))return preparingSources.get(key);
@@ -150,6 +151,14 @@ export function createPreviews({ readState, visible, requestDraw, error }) {
       try { await img.decode();e.state='ready'; } finally {endDecode?.();}
     };
     try {
+      if (e.asset.format === 'scene') {
+        const response = await dataFetch('scene-preview/' + encodeURIComponent(e.part.id) + '?theme=' + theme, { cache: 'no-store' });
+        if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? 'Scene capture failed.');
+        local = true;
+        url = URL.createObjectURL(await response.blob());
+        await decode(url);
+        return;
+      }
       const cached=e.asset.hash&&e.asset.previewIds?.[theme]?.includes(e.part.id);
       if(cached) {
         const address=previewAddress(e.asset,theme,e.part.id);

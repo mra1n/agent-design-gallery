@@ -172,6 +172,14 @@ report zero work. See the [impact contract](docs/agent-interface.md#impact).
 
 See the [toolkit contract](docs/design-toolkit.md) for source format and compare adapters, and the [changelog](CHANGELOG.md) for version changes. Node.js executes design modules at build time; open sources you trust.
 
+## Implementation scenes
+
+Register a development-only scene provider to show real application states in an Implementation board. Follow the [scene provider contract](docs/design-toolkit.md#implementation-scenes). To try this repository's Hub scene:
+
+```sh
+npm start -- . --asset=implementation/hub.empty.scene
+```
+
 ## Architecture sources
 
 ADG discovers Mermaid `.mmd` files recursively under the project-root `arch/` directory.

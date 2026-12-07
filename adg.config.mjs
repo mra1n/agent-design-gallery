@@ -1,3 +1,4 @@
+import { hubScenes } from './fixtures/hub-scenes.mjs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -203,6 +204,7 @@ async function prepareBoardComments(page, state) {
 }
 
 export default {
+  sceneProvider: hubScenes,
   requires: '>=0.17.17',
   check: {
     strictLayers: true,

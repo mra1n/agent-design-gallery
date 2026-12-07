@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir, readdir, realpath, stat, rename } from 'node:fs/promises';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -170,8 +171,8 @@ export async function projectMetadata(record) {
       git(record.path, ['symbolic-ref', '--short', 'HEAD']), git(record.path, ['rev-parse', '--short', 'HEAD']),
       git(record.path, ['log', '-1', '--format=%cI', '--', relative]), git(record.path, ['status', '--porcelain', '--untracked-files=all', '--', relative]),
     ]);
-    return { ...base, name: config.name, design: config.design, branch, head,
-      lastDesignChange: { committedAt: committedAt || null, dirty: !!dirty }, sourceCount: listSources(config.design, config.sources).length + archFiles(config.arch).length,
+    return { ...base, name: config.name, design: config.sceneProvider && !existsSync(config.design) ? config.root : config.design, branch, head,
+      lastDesignChange: { committedAt: committedAt || null, dirty: !!dirty }, sourceCount: listSources(config.design, config.sources).length + archFiles(config.arch).length + (config.sceneProvider?.scenes.length ?? 0),
       compatibility: { version: VERSION, requires: config.requires, compatible: config.compatible } };
   } catch (error) { return { ...base, error: error.message }; }
 }

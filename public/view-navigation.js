@@ -10,9 +10,10 @@ export function assetTitle(path = '') {
   const filename = parts.at(-1) ?? '';
   return filename === 'index.tsx' && parts.length > 1
     ? parts.at(-2)
-    : filename.replace(/\.(tsx|svg|mmd)$/i, '');
+    : filename.replace(/\.(tsx|svg|mmd|scene)$/i, '');
 }
 export function displayName(a) {
+  if (a?.format === 'scene') return a.name;
   return a?.path ? assetTitle(a.path) : a?.name ?? '';
 }
 export function makeRow(name, label, count, className = 'tree-row') {

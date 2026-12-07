@@ -20,6 +20,29 @@ adg service migrate
 
 Set `kit` in `adg.config.mjs` (`engine: 'react'`, `roots`, `ui`, `packages`, `css`, `tokens: 'tailwind-kit'`) so design TSX imports real shared primitives and stateless Level 2 views directly while `adg check` enforces token parity and import boundaries.
 
+### Implementation scenes
+
+Declare a development module and register it as `sceneProvider` in `adg.config.mjs`. ADG adds an **Implementation** layer without requiring a design directory. The [Hub provider](../fixtures/hub-scenes.mjs) captures real application states.
+
+```ts
+type SceneProvider = {
+  version: 1;
+  scenes: readonly { id: string; title: string; board?: string; viewport?: string }[];
+  start(options: { signal: AbortSignal }): Promise<{
+    open(id: string, options: { signal: AbortSignal }): Promise<{
+      url: string;
+      ready?: { selector: string };
+    }>;
+    close(): Promise<void>;
+  }>;
+};
+```
+
+- Use stable lowercase IDs with letters, digits, dots, underscores or hyphens, starting with a letter or digit. The default board is Implementation and the viewport is 1440×900. Select a scene with `adg open . --asset=implementation/hub.empty.scene` or use the Implementation tab.
+- Catalogue loading must have no side effects. Start a loopback preview and return once it can serve requests. Concurrent captures can share one session: isolate state across open calls, honor cancellation, clean up partial startup, and make close idempotent. Restart the viewer after editing the provider catalogue.
+- Return a loopback HTTP(S) URL and optionally a CSS selector that becomes visible when the scenario is ready. Serve assets and APIs on the preview origin; capture blocks cross-origin requests and WebSockets. Browser contexts are fresh and use the selected color scheme and reduced motion. ADG waits for page load, the optional selector, and fonts, with a 15-second job deadline.
+- The viewer captures visible frames on demand. Reload the browser to capture again after an implementation edit. ADG does not persist scene PNGs. Git review, render, comment anchors and element inspection still apply to authored design sources.
+
 ### Capture exemptions
 
 Mark frames that intentionally opt out of static pixel-capture assertions (for example native desktop-only frames or dynamic host shells) with explicit capture-exemption metadata on `<Frame>` so `adg check` and `adg compare` record the exemption explicitly rather than failing or silently skipping.

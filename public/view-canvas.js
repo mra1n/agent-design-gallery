@@ -86,7 +86,14 @@ export function createCanvasPainter(canvas, background) {
         for (const pos of parts) {
           if (inViewport) count++;
           const e = pos.image;
-          if (e.state !== 'ready') continue;
+          if (e.state !== 'ready') {
+            if (e.state === 'error' && a.format === 'scene') {
+              ctx.fillStyle = boardPalette.text || palette.text;
+              ctx.font = '16px sans-serif';
+              ctx.fillText('Capture failed', pos.x + 16, pos.y + 28, pos.part.width - 32);
+            }
+            continue;
+          }
           if (inViewport) ready++;
           const source = moving ? thumbnail(e, view, dpr) : view.scale < .8 ? thumbnail(e, view, dpr, true) : e.image;
           const crop = a.previewCrop ?? pos.part;
