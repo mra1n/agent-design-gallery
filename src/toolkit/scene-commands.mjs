@@ -4,13 +4,13 @@ import { CliError } from '../cli-output.mjs';
 import { openWorkingScene, sceneError } from './scene-revision.mjs';
 import { resolveThemes } from './theme.mjs';
 
-export function selectScenes(config, ids = [], { file } = {}) {
+export function selectScenes(config, ids = [], { file, layer } = {}) {
   const provider = config.sceneProvider;
   if (!provider) throw new CliError('CONFIG_INVALID', 'Register sceneProvider in adg.config.mjs.');
   const requested = new Set(ids);
   const unknown = [...requested].filter(id => !provider.scenes.some(scene => scene.id === id));
   if (unknown.length) throw new CliError('FRAME_NOT_FOUND', 'Unknown scenes: ' + unknown.join(', '));
-  return provider.scenes.filter(scene => (!requested.size || requested.has(scene.id)) && (!file || scene.sources.includes(file)));
+  return provider.scenes.filter(scene => (!requested.size || requested.has(scene.id)) && (!file || scene.sources.includes(file)) && (!layer || scene.layer === layer));
 }
 
 export async function captureScenes(config, ids, options = {}) {
@@ -33,7 +33,7 @@ export async function captureScenes(config, ids, options = {}) {
   const onAbort = () => abort('AbortSignal', options.signal.reason);
   const failed = (index, error) => {
     const { scene, theme } = jobs[index], detail = sceneError(error);
-    results[index] = { id: scene.id, theme, status: 'failed', error: detail.message, failure: detail };
+    results[index] = { id: scene.id, layer: scene.layer, board: scene.board, theme, status: 'failed', error: detail.message, failure: detail };
   };
   process.once('SIGINT', onInterrupt); process.once('SIGTERM', onTerminate);
   options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -50,7 +50,7 @@ export async function captureScenes(config, ids, options = {}) {
           controller.signal.throwIfAborted();
           const file = options.render ? path.join(output, scene.id + '-' + theme + '.png') : undefined;
           if (file) await writeFile(file, png);
-          results[index] = { id: scene.id, theme, status: 'passed', width: scene.width, height: scene.height, ...(file ? { path: file } : {}) };
+          results[index] = { id: scene.id, layer: scene.layer, board: scene.board, theme, status: 'passed', width: scene.width, height: scene.height, ...(file ? { path: file } : {}) };
         } catch (error) {
           failed(index, error);
         }
@@ -78,7 +78,7 @@ export async function captureScenes(config, ids, options = {}) {
 }
 
 export async function sceneCommand(config, action, ids, options) {
-  if (action === 'list') return { data: { scenes: selectScenes(config, ids, options), legacyFrames: config.sceneProvider.legacyFrames } };
+  if (action === 'list') return { data: { scenes: selectScenes(config, ids, options), legacyFrames: config.sceneProvider.legacyFrames, legacyChapters: config.sceneProvider.legacyChapters } };
   const data = await captureScenes(config, ids, { ...options, render: action === 'render' });
   if (!data.complete) throw new CliError('RENDER_FAILED', 'Some scenes could not be captured.', { data });
   return { data };

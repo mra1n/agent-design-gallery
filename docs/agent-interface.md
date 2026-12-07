@@ -102,9 +102,9 @@ Production UI uses real scenes. TSX/compare/map schemas remain for old-project m
 ### Scene
 
 ```sh
-adg scene list [id...] [--file=<project-path>] --json
-adg scene check [id...] [--file=<project-path>] [--theme=both|light|dark|system] --json
-adg scene render [id...] [--file=<project-path>] [--theme=both|light|dark|system] [--out-dir=<dir>] --json
+adg scene list [id...] [--layer=<category>] [--file=<project-path>] --json
+adg scene check [id...] [--layer=<category>] [--file=<project-path>] [--theme=both|light|dark|system] --json
+adg scene render [id...] [--layer=<category>] [--file=<project-path>] [--theme=both|light|dark|system] [--out-dir=<dir>] --json
 ```
 
 No IDs means all registered scenes. `--file` intersects that set with exact `scene.sources: string[]` entries. It is an explicit project-relative source index, not a directory selector, transitive impact graph or proof that unselected scenes can be skipped. Catalogue listing does not start a preview.
@@ -185,3 +185,7 @@ Returns `{ applied, total, planned, migrated, alreadyScene, changes, skipped, ba
 ### Skill
 
 `adg skill [list] --json`, `adg skill path [name] --json`, and `adg skill install (--target=codex|claude-code|antigravity|cursor|agents | --dir=<path>) [name...] --json` manage bundled skills without project config discovery.
+
+Scene catalogue rows include `layer` (default `implementation`) and `board`. Navigation uses category independently of `format: "scene"` and stable paths. `scene list|check|render --layer=<category>` intersects IDs and file selection. `review --scenes --layer=<category>...` selects either Git endpoint category; rows include `classification: { before, after }` with layer/board objects.
+
+`comments migrate` plans `scene-classification` updates and explicit `legacyChapters` moves (`chapter-classification`), preserving viewport and history. Split chapters without mappings are skipped as `chapter-requires-remap`. Scene context returns current category/chapter by stable ID.

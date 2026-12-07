@@ -64,3 +64,5 @@ Old TSX/compare/map projects remain usable during this compatibility window. The
 Link public docs from concise project agent instructions naming provider/config, runtime/token ownership, scene acceptance defaults, theme/viewports and independent/synthetic boundaries. Remove requirements to synchronize business UI into TSX or maps. Public docs/skills use English unless explicitly requested otherwise.
 
 Report files, actual commands/artifacts and remaining gaps. Always inspect `ok`, `error.code`, `error.next` and completion; never substitute static evidence for failed runtime scenes.
+
+Optional scene `layer` chooses Components/Modules/Surfaces or custom categories; omission retains Implementation. Keep stable IDs and paths across category moves. Component previews reuse runtime factories/styles. Select via `scene --layer` or `review --scenes --layer`; migrate chapter comments with explicit `legacyChapters`.

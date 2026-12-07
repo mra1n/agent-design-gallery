@@ -20,6 +20,7 @@ const viewerFiles = {
   '/art-styles.js': 'art-styles.js',
   '/view-boards.js': 'view-boards.js', '/view-boards.css': 'view-boards.css',
   '/view-canvas.js': 'view-canvas.js', '/view-navigation.js': 'view-navigation.js', '/view-previews.js': 'view-previews.js',
+  '/ui-elements.js': 'ui-elements.js',
   '/recent-updates.js': 'recent-updates.js', '/view-route.js': 'view-route.js',
 };
 export const viewerFile = pathname => isViewPath(pathname) ? 'index.html' : viewerFiles[pathname];

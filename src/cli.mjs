@@ -9,7 +9,7 @@ import { CliError, createOutput, withHumanOutput } from './cli-output.mjs';
 const commands = ['scene', 'comments', 'open', 'link', 'serve', 'root', 'service', 'skill', 'migrate', 'init', 'check', 'render', 'compare', 'diff', 'review', 'owner', 'impact', 'inspect', 'motion'];
 const targetOptions = '[--asset=<path> [--frame=<name>] | --group=<name> | --layer=<name> | --tokens] [--mode=query|path] [--base=<rev>]';
 const usage = {
-  scene: 'list|check|render [id...] [--file=<project-path>] [--theme=both|light|dark|system] [--out-dir=<path>] [--json]',
+  scene: 'list|check|render [id...] [--layer=<category>] [--file=<project-path>] [--theme=both|light|dark|system] [--out-dir=<path>] [--json]',
   comments: '[migrate [--apply] | [list] [--status=open|resolved|all] [--source=<path>] [--frame=<name>] | read <n> | reply <n> --author=<name> --message=<text> | resolve <n> --author=<name> [--message=<text>]] [--state-dir=<path>] [--json]',
   open: `[directory] [--port=<n>] [--no-open] [--state-dir=<path>] ${targetOptions}`,
   link: `<viewer-url> [--comment=<n> | ${targetOptions}]`,
@@ -64,7 +64,7 @@ function parseCli(args, env = process.env) {
   const explicit = commands.includes(args[0]), command = explicit ? args[0] : 'open';
   const options = { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, json: { type: 'boolean' } };
   const locators = ['asset', 'frame', 'group', 'layer', 'mode', 'base'];
-  const strings = { scene: ['theme', 'out-dir', 'file'], comments: ['status', 'source', 'frame', 'author', 'message', 'state-dir'], open: ['port', 'state-dir', ...locators], link: [...locators, 'comment'], serve: ['port', 'state-dir'], root: ['depth', 'state-dir'], service: ['port', 'state-dir', 'public-origin'], skill: ['target', 'dir'], check: ['base', 'frame', 'theme', 'state-dir'], render: ['scale', 'frame', 'theme', 'out-dir', 'base', 'state-dir'], diff: ['base', 'frame', 'theme', 'scale', 'out-dir', 'state-dir'], compare: ['frame', 'fixture', 'region', 'selector', 'viewport', 'origin', 'base', 'state-dir'], owner: ['transition','file', 'text', 'color', 'token', 'part', 'line', 'symbol', 'locale', 'theme', 'state-dir'], impact: ['source', 'part', 'token', 'file', 'line', 'symbol', 'base', 'head', 'theme', 'state-dir'], inspect: ['transition','frame','theme','part','element','text','depth','fields','wrappers','state-dir'] };
+  const strings = { scene: ['theme', 'out-dir', 'file', 'layer'], comments: ['status', 'source', 'frame', 'author', 'message', 'state-dir'], open: ['port', 'state-dir', ...locators], link: [...locators, 'comment'], serve: ['port', 'state-dir'], root: ['depth', 'state-dir'], service: ['port', 'state-dir', 'public-origin'], skill: ['target', 'dir'], check: ['base', 'frame', 'theme', 'state-dir'], render: ['scale', 'frame', 'theme', 'out-dir', 'base', 'state-dir'], diff: ['base', 'frame', 'theme', 'scale', 'out-dir', 'state-dir'], compare: ['frame', 'fixture', 'region', 'selector', 'viewport', 'origin', 'base', 'state-dir'], owner: ['transition','file', 'text', 'color', 'token', 'part', 'line', 'symbol', 'locale', 'theme', 'state-dir'], impact: ['source', 'part', 'token', 'file', 'line', 'symbol', 'base', 'head', 'theme', 'state-dir'], inspect: ['transition','frame','theme','part','element','text','depth','fields','wrappers','state-dir'] };
   for (const name of strings[command] ?? []) options[name] = { type: 'string' };
   if (command === 'review') {
     for (const name of ['base', 'head', 'format', 'target', 'theme', 'out', 'viewer-url', 'max-frames', 'scale', 'title']) options[name] = { type: 'string' };
@@ -98,6 +98,7 @@ function parseCli(args, env = process.env) {
     if (command === 'scene') {
       const [action, ...ids] = positionals;
       if (!['list', 'check', 'render'].includes(action) || ids.some(id => !id.trim()) ||
+          values.layer !== undefined && !/^[a-z][a-z0-9_-]{0,31}$/.test(values.layer) ||
           values.theme !== undefined && !['both', 'light', 'dark', 'system'].includes(values.theme) ||
           values['out-dir'] !== undefined && action !== 'render' ||
           action === 'list' && values.theme !== undefined) throw new CliError('USAGE_INVALID', 'Choose scene list, check or render; run adg scene --help.');
@@ -137,13 +138,14 @@ function parseCli(args, env = process.env) {
         (values.title !== undefined && !values.title.trim());
       const sceneMode = values.scenes || values.scene?.length;
       if (sceneMode) {
-        if (positionals.length || values.commit || hasSelectionFlags || values.exact || values['no-difference'] || values.target ||
+        if (positionals.length || values.commit || frames.length || groups.length || kinds.length || values.exempt || values.proposed || values.exact || values['no-difference'] || values.target ||
+            layers.some(layer => !/^[a-z][a-z0-9_-]{0,31}$/.test(layer)) ||
             values['max-frames'] || values.scale || values['viewer-url'] || !['html', undefined].includes(values.format) ||
             values.scene?.some(id => !id.trim()) || values.head && !values.base ||
             values.base !== undefined && !values.base.trim() || values.head !== undefined && !values.head.trim() ||
             values.title !== undefined && !values.title.trim() || values.out !== undefined && !values.out.endsWith('.html') ||
             values.theme !== undefined && !['both', 'light', 'dark', 'system'].includes(values.theme))
-          throw new CliError('USAGE_INVALID', 'Use review --scene=<id>... or --scenes with optional --base, --head, --theme, --title and --out.');
+          throw new CliError('USAGE_INVALID', 'Use review --scene=<id>... or --scenes with optional --layer, --base, --head, --theme, --title and --out.');
       }
       if (!sceneMode && (modeInvalid ||
           !['html', 'png', 'embed'].includes(format) ||
@@ -339,7 +341,7 @@ async function dispatch({ command, values, positionals }, cwd, output, serviceOp
   }
   if (command === 'review' && (values.scenes || values.scene?.length || config.sceneProvider && !positionals.length && !['commit', 'frame', 'group', 'layer', 'kind', 'exempt', 'proposed'].some(key => values[key] !== undefined))) {
     if (['target', 'no-difference', 'max-frames', 'scale', 'viewer-url'].some(key => values[key] !== undefined))
-      throw new CliError('USAGE_INVALID', 'Scene reviews accept base, head, theme, title and out. Select explicit design sources for authored-frame review options.');
+      throw new CliError('USAGE_INVALID', 'Scene reviews accept layer, base, head, theme, title and out. Select explicit design sources for authored-frame review options.');
     const result = await (await import('./toolkit/scene-review.mjs')).sceneReview(config, values.scene ?? [], values);
     if (!values.json) output.log(JSON.stringify(result.data, null, 2));
     return result;

@@ -21,7 +21,7 @@ During this compatibility window, old projects can keep components/modules/surfa
 
 ### Chapters
 
-Scene `board` groups stable IDs in Implementation. Titles/boards can change without changing IDs. Independent TSX can use `gallery.json` chapters with configured source paths. Legacy chapters stay within one layer, usually 3–12 sources. Chapter warnings describe authored libraries, not runtime scene coverage.
+Scene `layer` chooses the navigation category; `board` groups chapters inside it. Omitted layer defaults to Implementation. Titles, boards and categories can change without changing scene IDs or virtual paths. Chapter-comment moves require explicit `legacyChapters`; split chapters retain unresolved comments for remapping. Independent TSX can use `gallery.json` chapters with configured source paths. Legacy chapters stay within one layer, usually 3–12 sources. Chapter warnings describe authored libraries, not runtime scene coverage.
 
 ## Tokens
 

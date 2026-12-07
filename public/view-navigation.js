@@ -2,6 +2,8 @@ import { groupAssets, scopeKind, scopeTarget } from './assets.js';
 import { icon } from './icons.js';
 import { relatedSources } from './relationships.js';
 import { renderTokenTable } from './token-catalog.js';
+import { makeRow } from './ui-elements.js';
+export { makeRow } from './ui-elements.js';
 
 const $ = selector => document.querySelector(selector);
 
@@ -15,13 +17,6 @@ export function assetTitle(path = '') {
 export function displayName(a) {
   if (a?.format === 'scene') return a.name;
   return a?.path ? assetTitle(a.path) : a?.name ?? '';
-}
-export function makeRow(name, label, count, className = 'tree-row') {
-  const button = document.createElement('button'); button.className = className;
-  button.innerHTML = icon(name, 14);
-  const text = document.createElement('span'); text.textContent = label; button.append(text);
-  if (count !== undefined) { const detail = document.createElement('span'); detail.className='count'; detail.textContent=count; button.append(detail); }
-  return button;
 }
 function searchResults(entries, query) {
   const files = entries.filter(a => displayName(a).toLowerCase().includes(query)).map(a => ({ a }));

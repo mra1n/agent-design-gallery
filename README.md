@@ -239,3 +239,7 @@ The LaunchAgent `org.agent-design-gallery.hub` starts the resident hub at login 
 ### Review handoff
 
 Use default `adg review` or explicit `--scenes` for provider-project screenshots, optional base/head for before/after evidence, and repeatable `--scene` for a selected set. Explicit TSX selection remains for studies, architecture and synthetic acceptance. Legacy live previews, `--exact` frame diff and compare concern old-project compatibility. See [review handoff](docs/design-toolkit.md#review-handoff).
+
+Scene categories are explicit metadata: `layer` selects Components, Modules, Surfaces or a custom category; omission retains Implementation. This repository shows 8 component previews, 36 module scenarios and 26 surface scenarios. Component previews reuse production factories and styles. IDs, virtual paths and Git pairing stay stable when categories move.
+
+Use `adg scene list --layer=components --json` or `adg review --scenes --layer=modules --json`. Scene comments follow IDs; chapter comments use explicit `legacyChapters`, with splits preserved for remapping. See [classification contract](docs/design-toolkit.md#scene-classification-and-chapter-migration).

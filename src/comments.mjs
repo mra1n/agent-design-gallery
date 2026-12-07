@@ -191,8 +191,30 @@ export async function migrateComments(config, stateDirectory, { apply = false } 
     for (const thread of store.threads) {
       const anchor = thread?.anchor;
       if (!object(anchor)) throw new CliError('STATE_INVALID', '评论缺少有效锚点，迁移已停止。');
-      if (anchor.kind === 'scene') { alreadyScene++; continue; }
       const identity = { id: thread.id, number: thread.number, source: anchor.source, frame: anchor.frame };
+      if (anchor.kind === 'scene') {
+        alreadyScene++;
+        const scene = config.sceneProvider?.scenes.find(scene => scene.id === anchor.scene);
+        if (scene && (anchor.layer !== (scene.layer ?? 'implementation') || anchor.chapter !== scene.board)) {
+          changes.push({ ...identity, scene: scene.id, reason: 'scene-classification' });
+          thread.legacyAnchor ??= structuredClone(anchor);
+          thread.anchor = { ...anchor, layer: scene.layer ?? 'implementation', chapter: scene.board };
+        }
+        continue;
+      }
+      if (anchor.kind === 'chapter') {
+        const mapping = config.sceneProvider?.legacyChapters?.find(entry => entry.layer === anchor.layer && entry.chapter === anchor.chapter);
+        if (mapping) {
+          changes.push({ ...identity, reason: 'chapter-classification', from: { layer: anchor.layer, chapter: anchor.chapter }, to: mapping.to });
+          thread.legacyAnchor ??= structuredClone(anchor);
+          thread.anchor = { ...anchor, ...mapping.to };
+        } else {
+          const current = config.sceneProvider?.scenes.some(scene =>
+            (scene.layer ?? 'implementation') === anchor.layer && scene.board === anchor.chapter);
+          skipped.push({ ...identity, reason: current ? 'chapter-current' : 'chapter-requires-remap' });
+        }
+        continue;
+      }
       if (anchor.kind === 'element') {
         skipped.push({ ...identity, reason: 'element-requires-remap' });
         continue;
@@ -318,7 +340,10 @@ export async function readCommentContext(config, stateDirectory, id) {
   if (anchor.kind === 'scene') {
     const scene = config.sceneProvider?.scenes.find(scene => scene.id === anchor.scene);
     if (!scene) result.state = 'gone';
-    else if (anchor.viewport && (anchor.viewport.width !== scene.width || anchor.viewport.height !== scene.height)) result.state = 'changed';
+    else {
+      result.anchor = { ...anchor, layer: scene.layer ?? 'implementation', chapter: scene.board };
+      if (anchor.viewport && (anchor.viewport.width !== scene.width || anchor.viewport.height !== scene.height)) result.state = 'changed';
+    }
   } else if (anchor.kind === 'chapter') {
     const assets = listSources(config.design, config.sources)
       .map(file => path.relative(config.design, file).split(path.sep).join('/'))
@@ -327,7 +352,11 @@ export async function readCommentContext(config, stateDirectory, id) {
     const groups = readGroups(config.design, config.sources);
     const implementation = sceneCatalog(config.sceneProvider);
     const chapters = groupAssets({ assets: [...assets, ...implementation.assets], groups: [...groups, ...implementation.groups] });
-    if (!chapters.some(group => group.layer === anchor.layer && group.title === anchor.chapter)) result.state = 'gone';
+    if (!chapters.some(group => group.layer === anchor.layer && group.title === anchor.chapter)) {
+      const mapping = config.sceneProvider?.legacyChapters?.find(entry => entry.layer === anchor.layer && entry.chapter === anchor.chapter);
+      result.state = mapping ? 'changed' : 'gone';
+      if (mapping) result.migration = { reason: 'chapter-classification', to: mapping.to };
+    }
   } else {
     const file = path.resolve(config.root, anchor.source);
     const candidates = listSources(config.design, config.sources);

@@ -14,6 +14,7 @@ export async function sceneReport(data, images) {
   const rows = data.comparisons.map(row => `<article><h2>${escape(row.title)} <small>${escape(row.id)}</small></h2>
     <p>${row.theme === 'dark' ? '深色主题' : '浅色主题'} · ${labels[row.status]} · 变更前 ${viewport(row.beforeSize)} → 变更后 ${viewport(row.afterSize)}
     ${row.pixels ? ' · 变化像素 ' + row.pixels.differentPixels + ' / ' + row.pixels.areaPixels : ''}</p>
+    <p>分类：${escape(row.classification?.before?.layer ?? '无')} / ${escape(row.classification?.before?.board ?? '')} → ${escape(row.classification?.after?.layer ?? '无')} / ${escape(row.classification?.after?.board ?? '')}</p>
     <div class="images">${image(row.images.before, '变更前（Before）')}${image(row.images.after, '变更后（After）')}${image(row.images.difference, '像素差异')}</div>
     ${row.reason ? `<p>${escape(row.reason)}</p>` : ''}</article>`).join('');
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">

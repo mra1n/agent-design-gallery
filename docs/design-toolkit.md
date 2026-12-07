@@ -28,7 +28,7 @@ Set project-level `sources: []` when there are no design TSX sources. This is va
 
 ### Implementation scenes
 
-Register a development module as `sceneProvider` in project config. The viewer adds an **Implementation** layer. The [repository provider](../fixtures/ui-scenes.mjs) illustrates real application capture.
+Register a development module as `sceneProvider` in project config. Scene format, stable identity and navigation category are independent. Optional `scene.layer` groups real scenes under Components, Modules or Surfaces; omission retains Implementation. The [repository provider](../fixtures/ui-scenes.mjs) illustrates real application capture.
 
 ```ts
 type Action =
@@ -50,10 +50,12 @@ type SceneProvider = {
     id: string;
     title: string;
     board?: string;
+    layer?: string;
     viewport?: string;
     sources?: string[];
   }[];
   legacyFrames?: { source: string; frame: string; scene: string }[];
+  legacyChapters?: { layer: string; chapter: string; to: { layer: string; chapter: string } }[];
   start(options: { signal: AbortSignal }): Promise<{
     open(id: string, options: {
       signal: AbortSignal;
@@ -65,6 +67,7 @@ type SceneProvider = {
 };
 ```
 
+- `layer` matches `[a-z][a-z0-9_-]{0,31}`; `tokens`, `all` and `arch` are reserved. Default: `implementation`. Navigation orders Components, Modules, Surfaces, Implementation, Studies, Arch, then custom categories. It does not change screenshot layout or stable `implementation/<id>.scene` identity. `board` groups chapters inside each category.
 - IDs match `[a-z0-9][a-z0-9._-]{0,95}` and remain stable across title, board and code moves. Default board: Implementation. `viewport` is `WIDTHxHEIGHT`, defaults to `1440x900`, and permits 1–4096 pixels per side. Register separate phone scenarios where their forms need acceptance.
 - `scene.sources` is a string array of exact project-relative implementation paths, not globs; omission normalizes to `[]`. `--file` only filters this explicit index. A match or absence is not dependency analysis, impact coverage or proof that other scenes can be skipped.
 - Catalogue loading has no side effects. `start` starts a loopback preview and returns once ready. Captures may share a session and open concurrently: isolate scenario state, honor cancellation, clean up partial startup and make `close` idempotent. Restart the viewer after catalogue changes.
@@ -200,3 +203,13 @@ Legacy `adg compare <source> --frame=<name>... --json` (or `adg compare --all` /
 ## Architecture sources
 
 Project-root `arch/` discovers Mermaid `.mmd` recursively, one `default` frame each. Set `arch: 'architecture'` or `arch: false` to change discovery. Tokens paint both themes; same-basename `.md` notes can record owners/status. Architecture and configured TSX architecture inputs stay independent of production UI. See [architecture assets](asset-rules.md#architecture-assets).
+
+### Scene classification and chapter migration
+
+`scene list|check|render --layer=<category>` intersects IDs and the exact source index. Explicit `review --scenes --layer=<category>` (repeatable layer) filters the union of both Git endpoints, so moving a scene between categories does not lose its comparison. Reports retain before/after category and chapter metadata; visual status still comes from captures.
+
+Component previews import the real application factory and styles, then supply development inputs. This repository uses `fixtures/component-scenes.mjs` with the navigation row and comment editor factories used by production. Category does not set `asset.component`, which controls static layout/cropping.
+
+Scene links keep `implementation/<id>.scene`; generated path links use `/view/all/asset/...`, independent of category. Existing Implementation bookmarks still select real scenes without adding a compatibility tab. Scene comments follow their IDs across category moves. `comments migrate` persists updated category/chapter metadata while preserving viewport, coordinates and history.
+
+Chapter comments need explicit `legacyChapters` mappings. Each old layer/chapter maps to exactly one existing destination and must no longer be live. Apply backs up original bytes and preserves `legacyAnchor`; repeated apply is idempotent. A split without an explicit destination is retained as `chapter-requires-remap`. Context reports a mapped pending chapter as changed, or an unmapped missing chapter as gone.

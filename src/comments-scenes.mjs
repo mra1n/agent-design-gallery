@@ -38,6 +38,6 @@ export function sceneCommentAnchor(config, id, x, y) {
   if (!scene || !validSceneId(id)) throw new CliError('CONFIG_INVALID', '评论指向未登记的 scene ID。');
   const viewport = { width: scene.width, height: scene.height };
   return { kind: 'scene', scene: id, source: 'implementation/' + id + '.scene',
-    frame: id, layer: 'implementation', chapter: scene.board ?? 'Implementation', element: null, x, y, frameX: x, frameY: y,
+    frame: id, layer: scene.layer ?? 'implementation', chapter: scene.board ?? 'Implementation', element: null, x, y, frameX: x, frameY: y,
     ...(validSceneViewport(viewport) ? { viewport } : {}) };
 }

@@ -63,6 +63,9 @@ export async function sceneReview(config, ids = [], options = {}) {
     throw new CliError('USAGE_INVALID', '场景评审只支持离线 HTML（--format=html）');
   if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim()))
     throw new CliError('USAGE_INVALID', '请提供有效的场景 ID 列表');
+  if (options.layer !== undefined && (!Array.isArray(options.layer) || options.layer.some(layer =>
+    typeof layer !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(layer))))
+    throw new CliError('USAGE_INVALID', '请提供有效的场景分类列表');
   for (const field of ['base', 'head']) if (options[field] !== undefined && (typeof options[field] !== 'string' || !options[field].trim()))
     throw new CliError('USAGE_INVALID', '--' + field + ' 必须是有效的 Git 修订');
   const timeout = options.timeout ?? 30_000, installTimeout = options.installTimeout ?? 120_000;
@@ -120,18 +123,22 @@ export async function sceneReview(config, ids = [], options = {}) {
     const after = await open('after', options.head);
     const oldScenes = new Map((before?.scenes ?? []).map(scene => [scene.id, scene]));
     const newScenes = new Map((after?.scenes ?? []).map(scene => [scene.id, scene]));
-    const selected = ids.length ? [...new Set(ids)] : [...new Set([...oldScenes.keys(), ...newScenes.keys()])];
+    const candidates = ids.length ? [...new Set(ids)] : [...new Set([...oldScenes.keys(), ...newScenes.keys()])];
+    const selected = candidates.filter(id => !oldScenes.has(id) && !newScenes.has(id) || !options.layer?.length ||
+      [oldScenes.get(id), newScenes.get(id)].some(scene => scene && options.layer.includes(scene.layer ?? 'implementation')));
     data.selection = selected;
     if (!selected.length && !data.failures.length) warnings.push({ code: 'SCENE_SELECTION_EMPTY', message: '选集没有场景', next: [] });
     for (const id of selected) {
       controller.signal.throwIfAborted();
       const old = oldScenes.get(id), current = newScenes.get(id);
-      const summary = { id, title: current?.title ?? old?.title ?? id, status: null, themes: [] };
+      const classification = { before: old ? { layer: old.layer ?? 'implementation', board: old.board } : null,
+        after: current ? { layer: current.layer ?? 'implementation', board: current.board } : null };
+      const summary = { id, title: current?.title ?? old?.title ?? id, classification, status: null, themes: [] };
       data.scenes.push(summary);
       if (!old && !current && after && (options.base === undefined || before))
         failure('selection', 'select', new Error('找不到场景：' + id), { id });
       for (const theme of themes) {
-        const row = { id, title: summary.title, theme, status: null, beforeSize: size(old), afterSize: size(current),
+        const row = { id, title: summary.title, classification, theme, status: null, beforeSize: size(old), afterSize: size(current),
           images: { before: null, after: null, difference: null }, pixels: null };
         data.comparisons.push(row);
         let captureFailed = false;

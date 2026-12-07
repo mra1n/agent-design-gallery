@@ -6,76 +6,80 @@
 
 Viewer 通过真实 startServer 渲染，内容是独立监测站样例；tokens/motion 使用生产 derived board。Hub 通过真实 startHub 渲染，预览代理仅稳定 API 可见路径和端口。Review 调用真实 review() 及其 report renderer。Provider 不接收浏览器对象或任意脚本。
 
-## 场景清单（62 项）
+## 场景清单（70 项）
 
-| 场景 | 产品状态 | 视口 |
-| --- | --- | --- |
-| `viewer.board` | 真实画布与章节 | 1440x900 |
-| `viewer.navigation` | 图层与章节导航 | 1440x900 |
-| `viewer.search` | 导航搜索 | 1440x900 |
-| `viewer.search-empty` | 导航搜索无结果 | 1440x900 |
-| `viewer.zoom-menu` | 缩放菜单 | 1440x900 |
-| `viewer.minimap` | 缩略地图 | 1440x900 |
-| `viewer.more` | 更多与主题菜单 | 1440x900 |
-| `viewer.tooltip` | 真实控件提示 | 1440x900 |
-| `viewer.shortcuts` | 键盘快捷键 | 1440x900 |
-| `viewer.inspector-source` | 源码 Inspector | 1440x900 |
-| `viewer.inspector-frame` | Frame Inspector | 1440x900 |
-| `viewer.inspector-element` | 元素与导出关系 Inspector | 1440x900 |
-| `viewer.isolated` | 单 Frame 隔离视图 | 1440x900 |
-| `viewer.filters` | Frame 筛选菜单 | 1440x900 |
-| `viewer.playable` | 可播放流程看板 | 1440x900 |
-| `viewer.recent` | 真实 Git 最近变更 | 1440x900 |
-| `viewer.recent-impact` | 最近变更影响 | 1440x900 |
-| `viewer.comments-panel` | 评论列表 | 1440x900 |
-| `viewer.comments-empty` | 空评论列表 | 1440x900 |
-| `viewer.comments-hidden` | 隐藏评论锚点 | 1440x900 |
-| `viewer.comments-resolved` | 已解决评论列表 | 1440x900 |
-| `viewer.comment-thread` | 打开评论讨论 | 1440x900 |
-| `viewer.comment-resolved` | 已解决评论讨论 | 1440x900 |
-| `viewer.comment-delete` | 评论删除确认 | 1440x900 |
-| `viewer.comment-preview` | 评论悬浮预览 | 1440x900 |
-| `viewer.comment-compose` | 新评论草稿 | 1440x900 |
-| `viewer.tokens` | 真实 Token 看板 | 1440x900 |
-| `viewer.tokens-list` | Token 列表 | 1440x900 |
-| `viewer.tokens-empty` | Token 搜索无结果 | 1440x900 |
-| `viewer.tokens-more` | Token 更多菜单 | 1440x900 |
-| `viewer.motion` | 真实 Motion 目录 | 1440x900 |
-| `viewer.motion-expanded` | Motion 展开详情 | 1440x900 |
-| `viewer.motion-detail` | Motion 独立详情 | 1440x900 |
-| `viewer.player` | 真实流程播放器 | 1440x900 |
-| `viewer.player-hotspots` | 播放器热点 | 1440x900 |
-| `viewer.player-settings` | 播放设置 | 1440x900 |
-| `viewer.player-completed` | 完成流程与过渡 Inspector | 1440x900 |
-| `viewer.player-paused` | 过渡回看与暂停 | 1440x900 |
-| `viewer.player-terminal` | 流程终点 | 1440x900 |
-| `hub.populated` | 项目与实例首页 | 1440x900 |
-| `hub.phone` | 手机首页 | 390x844 |
-| `hub.search` | 项目搜索 | 1440x900 |
-| `hub.search-empty` | 项目搜索无结果 | 1440x900 |
-| `hub.empty` | 未登记根目录 | 1440x900 |
-| `hub.no-projects` | 根目录无项目 | 1440x900 |
-| `hub.switcher` | 项目切换器 | 1440x900 |
-| `hub.switcher-phone` | 手机项目切换器 | 390x844 |
-| `hub.switcher-search` | 切换器搜索 | 1440x900 |
-| `hub.switcher-empty` | 切换器搜索无结果 | 1440x900 |
-| `hub.instance` | 实例项目入口 | 1440x900 |
-| `hub.instance-switcher` | 实例切换器 | 1440x900 |
-| `hub.instance-search` | 实例切换器搜索 | 1440x900 |
-| `hub.instance-empty` | 实例切换器无结果 | 1440x900 |
-| `hub.access` | 访问密钥缺失 | 1440x900 |
-| `hub.access-rejected` | 访问密钥被拒绝 | 1440x900 |
-| `hub.access-phone` | 手机访问密钥 | 390x844 |
-| `review.report` | 真实独立评审报告 | 1440x900 |
-| `review.commits` | 按 Commit 分组的评审 | 1440x900 |
-| `review.zoom` | 评审放大视图 | 1440x900 |
-| `review.embed-codex` | Codex 内嵌评审 | 736x740 |
-| `review.embed-antigravity` | Antigravity 内嵌评审 | 736x740 |
-| `review.embed-zoom` | 内嵌评审放大 | 736x740 |
-
-所有场景的生产 source 候选均记录在 JSON 的 scenes[].sources；覆盖 public/*.js/css、服务器、token/motion boards、report renderer 以及必要的夹具。legacyFrames 保留全部旧 Frame 的唯一身份；Provider 只发布其中 93 条可跳转映射。
-
-Hub 初始稳定身份为 `hub.empty`（未登记根目录）与 `hub.populated`（项目与实例首页）。迁移映射、关联覆盖与清单均使用这两个 ID。
+| 场景 | 分类 | 产品状态 | 视口 |
+| --- | --- | --- | --- |
+| viewer.board | surfaces | 真实画布与章节 | 1440x900 |
+| viewer.navigation | modules | 图层与章节导航 | 1440x900 |
+| viewer.search | modules | 导航搜索 | 1440x900 |
+| viewer.search-empty | modules | 导航搜索无结果 | 1440x900 |
+| viewer.zoom-menu | modules | 缩放菜单 | 1440x900 |
+| viewer.minimap | modules | 缩略地图 | 1440x900 |
+| viewer.more | modules | 更多与主题菜单 | 1440x900 |
+| viewer.tooltip | modules | 真实控件提示 | 1440x900 |
+| viewer.shortcuts | modules | 键盘快捷键 | 1440x900 |
+| viewer.inspector-source | modules | 源码 Inspector | 1440x900 |
+| viewer.inspector-frame | modules | Frame Inspector | 1440x900 |
+| viewer.inspector-element | modules | 元素与导出关系 Inspector | 1440x900 |
+| viewer.isolated | surfaces | 单 Frame 隔离视图 | 1440x900 |
+| viewer.filters | modules | Frame 筛选菜单 | 1440x900 |
+| viewer.playable | surfaces | 可播放流程看板 | 1440x900 |
+| viewer.recent | modules | 真实 Git 最近变更 | 1440x900 |
+| viewer.recent-impact | modules | 最近变更影响 | 1440x900 |
+| viewer.comments-panel | modules | 评论列表 | 1440x900 |
+| viewer.comments-empty | modules | 空评论列表 | 1440x900 |
+| viewer.comments-hidden | modules | 隐藏评论锚点 | 1440x900 |
+| viewer.comments-resolved | modules | 已解决评论列表 | 1440x900 |
+| viewer.comment-thread | modules | 打开评论讨论 | 1440x900 |
+| viewer.comment-resolved | modules | 已解决评论讨论 | 1440x900 |
+| viewer.comment-delete | modules | 评论删除确认 | 1440x900 |
+| viewer.comment-preview | modules | 评论悬浮预览 | 1440x900 |
+| viewer.comment-compose | modules | 新评论草稿 | 1440x900 |
+| viewer.tokens | surfaces | 真实 Token 看板 | 1440x900 |
+| viewer.tokens-list | modules | Token 列表 | 1440x900 |
+| viewer.tokens-empty | modules | Token 搜索无结果 | 1440x900 |
+| viewer.tokens-more | modules | Token 更多菜单 | 1440x900 |
+| viewer.motion | surfaces | 真实 Motion 目录 | 1440x900 |
+| viewer.motion-expanded | modules | Motion 展开详情 | 1440x900 |
+| viewer.motion-detail | modules | Motion 独立详情 | 1440x900 |
+| viewer.player | surfaces | 真实流程播放器 | 1440x900 |
+| viewer.player-hotspots | modules | 播放器热点 | 1440x900 |
+| viewer.player-settings | modules | 播放设置 | 1440x900 |
+| viewer.player-completed | surfaces | 完成流程与过渡 Inspector | 1440x900 |
+| viewer.player-paused | surfaces | 过渡回看与暂停 | 1440x900 |
+| viewer.player-terminal | surfaces | 流程终点 | 1440x900 |
+| hub.populated | surfaces | 项目与实例首页 | 1440x900 |
+| hub.phone | surfaces | 手机首页 | 390x844 |
+| hub.search | modules | 项目搜索 | 1440x900 |
+| hub.search-empty | modules | 项目搜索无结果 | 1440x900 |
+| hub.empty | surfaces | 未登记根目录 | 1440x900 |
+| hub.no-projects | surfaces | 根目录无项目 | 1440x900 |
+| hub.switcher | modules | 项目切换器 | 1440x900 |
+| hub.switcher-phone | modules | 手机项目切换器 | 390x844 |
+| hub.switcher-search | modules | 切换器搜索 | 1440x900 |
+| hub.switcher-empty | modules | 切换器搜索无结果 | 1440x900 |
+| hub.instance | surfaces | 实例项目入口 | 1440x900 |
+| hub.instance-switcher | surfaces | 实例切换器 | 1440x900 |
+| hub.instance-search | surfaces | 实例切换器搜索 | 1440x900 |
+| hub.instance-empty | surfaces | 实例切换器无结果 | 1440x900 |
+| hub.access | surfaces | 访问密钥缺失 | 1440x900 |
+| hub.access-rejected | surfaces | 访问密钥被拒绝 | 1440x900 |
+| hub.access-phone | surfaces | 手机访问密钥 | 390x844 |
+| review.report | surfaces | 真实独立评审报告 | 1440x900 |
+| review.commits | surfaces | 按 Commit 分组的评审 | 1440x900 |
+| review.zoom | surfaces | 评审放大视图 | 1440x900 |
+| review.embed-codex | surfaces | Codex 内嵌评审 | 736x740 |
+| review.embed-antigravity | surfaces | Antigravity 内嵌评审 | 736x740 |
+| review.embed-zoom | surfaces | 内嵌评审放大 | 736x740 |
+| component.row-default | components | 导航行 · 默认 | 480x240 |
+| component.row-selected | components | 导航行 · 选中 | 480x240 |
+| component.row-disabled | components | 导航行 · 禁用 | 480x240 |
+| component.editor-empty | components | 回复输入 · 空内容 | 480x240 |
+| component.editor-filled | components | 回复输入 · 可提交 | 480x240 |
+| component.editor-submitted | components | 回复输入 · 提交成功 | 480x240 |
+| component.close | components | 关闭按钮 | 480x240 |
+| component.icons | components | 产品图标 | 480x240 |
 
 ## 明确撤除的旧 Frame（47 项）
 
@@ -150,3 +154,9 @@ node src/cli.mjs scene render viewer.board viewer.inspector-element viewer.comme
 全量 scene check 使用正式采集路径执行声明式动作与资源就绪检查，不落地全部 PNG。重复执行代表性 render 到不同临时目录可验证同一版本输入的像素稳定性。fixtures/check-ui-scenes.mjs 仅核对 140 条迁移记录、撤除依据、真实 source 路径和兼容映射，不另行实现采集动作。
 
 Git 历史仅为临时合成项目生成，业务仓库未提交。
+
+## 真实场景分类
+
+分类与渲染格式、稳定身份分离。8 个组件场景直接使用生产 DOM 工厂和样式；36 个模块场景在真实应用中运行；26 个页面场景覆盖完整产品表面。原有 ID、虚拟路径和旧 Frame 映射不变。
+
+章节拆分的去向登记在 JSON 的 chapterMigration 中，评论保留并提示 remap；单一去向通过 legacyChapters 显式迁移。

@@ -1,6 +1,7 @@
 import { CliError } from '../cli-output.mjs';
 
 const sceneId = /^[a-z0-9][a-z0-9._-]{0,95}$/;
+const validLayer = value => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(value) && !['tokens', 'all', 'arch'].includes(value);
 const invalid = message => { throw new CliError('CONFIG_INVALID', 'sceneProvider: ' + message); };
 
 export function normalizeSceneProvider(provider) {
@@ -14,6 +15,7 @@ export function normalizeSceneProvider(provider) {
       invalid('Every scene needs a unique lowercase ID (letters, digits, dots, underscores or hyphens).');
     ids.add(scene.id);
     if (typeof scene.title !== 'string' || !scene.title.trim()) invalid('Set a title for ' + scene.id + '.');
+    if (scene.layer !== undefined && !validLayer(scene.layer)) invalid('Set layer to a plain category name (excluding tokens, all and arch) for ' + scene.id + '.');
     if (scene.board !== undefined && (typeof scene.board !== 'string' || !scene.board.trim()))
       invalid('Set board to a non-empty string for ' + scene.id + '.');
     const match = typeof (scene.viewport ?? '1440x900') === 'string' && /^(\d{1,4})x(\d{1,4})$/.exec(scene.viewport ?? '1440x900');
@@ -21,7 +23,7 @@ export function normalizeSceneProvider(provider) {
       invalid('Set viewport to WIDTHxHEIGHT (1–4096 pixels per side) for ' + scene.id + '.');
     if (scene.sources !== undefined && (!Array.isArray(scene.sources) || scene.sources.some(value => !relativeSource(value))))
       invalid('Set sources to project-relative paths for ' + scene.id + '.');
-    return { id: scene.id, title: scene.title, board: scene.board ?? 'Implementation', width: Number(match[1]), height: Number(match[2]), sources: scene.sources ?? [] };
+    return { id: scene.id, title: scene.title, layer: scene.layer ?? 'implementation', board: scene.board ?? 'Implementation', width: Number(match[1]), height: Number(match[2]), sources: scene.sources ?? [] };
   });
   const legacyFrames = provider.legacyFrames ?? [];
   if (!Array.isArray(legacyFrames)) invalid('Set legacyFrames to an array.');
@@ -33,16 +35,30 @@ export function normalizeSceneProvider(provider) {
     if (aliases.has(key)) invalid('Duplicate legacy frame ' + key + '.');
     aliases.add(key);
   }
-  return { scenes, legacyFrames, start: options => provider.start(options) };
+  const legacyChapters = provider.legacyChapters ?? [];
+  if (!Array.isArray(legacyChapters)) invalid('Set legacyChapters to an array.');
+  const chapters = new Set();
+  for (const entry of legacyChapters) {
+    if (!validLayer(entry?.layer) || typeof entry.chapter !== 'string' || !entry.chapter.trim() ||
+        !validLayer(entry.to?.layer) || typeof entry.to?.chapter !== 'string' || !entry.to.chapter.trim() ||
+        !scenes.some(scene => scene.layer === entry.to.layer && scene.board === entry.to.chapter))
+      invalid('Every legacyChapters entry needs layer, chapter and an existing to: { layer, chapter }.');
+    const key = JSON.stringify([entry.layer, entry.chapter]);
+    if (chapters.has(key)) invalid('Duplicate legacy chapter ' + key + '.');
+    if (scenes.some(scene => scene.layer === entry.layer && scene.board === entry.chapter))
+      invalid('A legacy chapter must no longer exist: ' + key + '.');
+    chapters.add(key);
+  }
+  return { scenes, legacyFrames, legacyChapters, start: options => provider.start(options) };
 }
 
 export const scenePath = id => 'implementation/' + id + '.scene';
 
 export function sceneCatalog(provider) {
   const assets = [], boards = new Map();
-  for (const { id, title, board, width, height } of provider?.scenes ?? []) {
+  for (const { id, title, board, layer = 'implementation', width, height } of provider?.scenes ?? []) {
     const path = scenePath(id), full = { x: 0, y: 0, width, height };
-    assets.push({ path, name: title, layer: 'implementation', format: 'scene', version: '1',
+    assets.push({ path, name: title, layer, format: 'scene', version: '1',
       full, component: false, parts: [{ ...full, id, name: id, kind: 'screen' }] });
     if (!boards.has(board)) boards.set(board, { title: board, assets: [] });
     boards.get(board).assets.push(path);

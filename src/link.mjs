@@ -71,7 +71,7 @@ export function previewURL(input, target) {
     if (element) base.searchParams.set('element', element.id);
     return base;
   }
-  const parent = layer ?? (asset?.endsWith('.mmd') ? 'arch' : asset?.includes('/') ? asset.split('/')[0] : null);
+  const parent = asset?.endsWith('.scene') ? null : layer ?? (asset?.endsWith('.mmd') ? 'arch' : asset?.includes('/') ? asset.split('/')[0] : null);
   if (!parent && !group && !asset && kind !== 'all') return base;
   return viewURL(base, parent ? `layer:${parent}` : 'all', { path: asset, group, form: frame, element });
 }

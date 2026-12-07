@@ -11,6 +11,7 @@ import migration from '../design/scene-migration.json' with { type: 'json' };
 import { startFixtureHub } from './hub-compare.mjs';
 import { startReviewFixture } from './review-compare.mjs';
 import { stableHub } from './stable-hub.mjs';
+import { startComponentPreview } from './component-scenes.mjs';
 
 const exec = promisify(execFile);
 const root = path.resolve(import.meta.dirname, '..');
@@ -57,9 +58,10 @@ async function seedComments(directory, stateDirectory) {
 
 export const uiScenes = {
   version: 1,
-  scenes: migration.scenes.map(({ id, title, board, viewport, sources }) =>
-    ({ id, title, board, sources, ...(viewport ? { viewport } : {}) })),
+  scenes: migration.scenes.map(({ id, title, layer, board, viewport, sources }) =>
+    ({ id, title, layer, board, sources, ...(viewport ? { viewport } : {}) })),
   legacyFrames: migration.legacyFrames.filter(entry => entry.scene).map(({ source, frame, scene }) => ({ source, frame, scene })),
+  legacyChapters: migration.legacyChapters,
   async start({ signal }) {
     signal.throwIfAborted();
     const temporary = await mkdtemp(path.join(tmpdir(), 'adg-ui-scenes-'));
@@ -75,7 +77,11 @@ export const uiScenes = {
         const scene = cases.get(id);
         if (closing || !scene) throw new Error('未知或已关闭的 UI 场景：' + id);
         let server, url, initial;
-        if (scene.family === 'viewer') {
+        if (scene.family === 'component') {
+          server = await resource('components', startComponentPreview);
+          url = '/?id=' + encodeURIComponent(id);
+          initial = '#preview[data-ready="true"]';
+        } else if (scene.family === 'viewer') {
           project ??= prepareViewer(path.join(temporary, 'viewer-project'));
           const directory = await project;
           const key = (scene.comments ? id : 'viewer') + '-' + theme;

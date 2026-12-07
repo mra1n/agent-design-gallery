@@ -62,3 +62,5 @@ For an old project, declare exact `sceneProvider.legacyFrames: [{ source, frame,
 - Keep speculative redesign separate from ordinary fixes and preserve unrelated work.
 - Legacy compare/owner/impact/maps concern old-project migration or explicit synthetic verification; their graph cannot prove production scene coverage.
 - Report only commands/artifacts verified and remaining gaps. Do not claim release, installation or full acceptance without evidence.
+
+Keep format, identity and navigation separate: optional `layer` controls categories; `board` controls chapters. Stable IDs keep virtual links. Component previews import production factories/styles. Select with `scene --layer` or explicit `review --scenes --layer`. Use `legacyChapters` for chapter migration; retain split discussions for remapping.

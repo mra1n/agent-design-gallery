@@ -6,6 +6,11 @@ import migration from '../design/scene-migration.json' with { type: 'json' };
 // 采集和动作只由生产 scene CLI 执行；此处仅检查迁移数据的完整性。
 const provider = normalizeSceneProvider(uiScenes);
 const scenes = new Set(provider.scenes.map(scene => scene.id));
+for (const layer of ['components', 'modules', 'surfaces']) {
+  if (!provider.scenes.some(scene => scene.layer === layer)) throw new Error('正式场景分类为空：' + layer);
+}
+if (provider.scenes.some(scene => !['components', 'modules', 'surfaces'].includes(scene.layer)))
+  throw new Error('当前仓库的正式场景必须明确归入组件、模块或页面。');
 if (!scenes.has('hub.empty') || !scenes.has('hub.populated') || scenes.has('hub.no-roots') || scenes.has('hub.home'))
   throw new Error('Hub 初始稳定场景 ID 必须保留 hub.empty 与 hub.populated。');
 const frames = new Set();
