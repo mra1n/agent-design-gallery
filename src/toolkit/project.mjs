@@ -25,8 +25,8 @@ export function sourceDirectories(config = {}) {
   const studies = config.sources === undefined && config.design && existsSync(path.join(config.design, 'studies')) &&
     readdirSync(path.join(config.design, 'studies'), {withFileTypes:true}).some(entry => entry.isFile() && isSourcePath(`studies/${entry.name}`, ['studies']));
   const sources = config.sources === undefined ? [...defaultSources, ...(studies ? ['studies'] : [])] : config.sources;
-  if (!Array.isArray(sources) || !sources.length || sources.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name))) {
-    throw new CliError('CONFIG_INVALID', 'Set sources to a non-empty array of plain top-level directory names in adg.config.mjs; nesting is not allowed');
+  if (!Array.isArray(sources) || sources.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name))) {
+    throw new CliError('CONFIG_INVALID', 'Set sources to an array of plain top-level directory names (or [] for scene/architecture-only projects); nesting is not allowed');
   }
   return [...new Set(sources)];
 }

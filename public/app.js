@@ -909,11 +909,12 @@ function asScreen(box) {
 }
 const sourcePrefix = () => catalog?.sourcePrefix ?? manifest?.sourcePrefix ?? '';
 const projectSource = source => {
+  if (source.startsWith('implementation/') && source.endsWith('.scene')) return source;
   const prefix = sourcePrefix();
   return !prefix || source.startsWith(prefix + '/') ? source : prefix + '/' + source;
 };
 const designSource = source => sourcePrefix() && source.startsWith(sourcePrefix() + '/') ? source.slice(sourcePrefix().length + 1) : source;
-const commentable = source => !/\.(mmd|scene)$/.test(source ?? '');
+const commentable = source => !source?.endsWith('.mmd');
 const sectionBox = (board, block) => ({ x: board.x + block.x, y: board.y + block.y, width: block.w, height: block.h });
 const boardGroup = (thread, board) => board.layer === thread.anchor.layer && board.title === thread.anchor.chapter;
 let commentBoards = [];
@@ -943,6 +944,7 @@ function targetOnBoard(x, y, deepest, point = boardPoint(x, y)) {
   const path = hit?.asset.path ?? block?.asset;
   if (!commentable(path) || (!path && group.assets?.every(asset => !commentable(asset.path)))) return null;
   const part = hit?.part;
+  if (path?.endsWith('.scene') && !part) return null;
   const frameBounds = part ? frameBox(hit.asset, part) : null;
   const elementHit = part?.elements?.findLast(element => contains(element, wx - frameBounds.x, wy - frameBounds.y));
   const element = commentElement(part?.elements, elementHit, deepest);
@@ -2151,12 +2153,22 @@ async function refresh(force = false) {
     if (frameFilter === 'playable') query.set('view', 'playable');
     if (strictRoute) query.set('strict', '1');
     if (onlyFrame) query.set('frame', onlyFrame);
+    if (initialLink?.path) {
+      query.set('target', initialLink.path);
+      if (initialLink.form) query.set('target-frame', initialLink.form);
+    }
     if (!manifest) query.set('initial', '1');
     if (!(frameFilter !== 'all' && (!manifest || derivedLanding)) &&
         (!manifest || manifest.renderTheme !== effectiveTheme || scopeRequest !== initializedScope)) query.set('metadata', !manifest && !onlyFrame ? 'layout' : '1');
     const signal=refreshController.signal, data=await api(`manifest?${query}`,null,false,signal);
     signal.throwIfAborted();
     data.scope ??= 'all';
+    if (data.legacyTarget) {
+      scopeRequest = 'asset:' + data.legacyTarget.asset;
+      onlyFrame = data.legacyTarget.frame;
+      initialLink = { path: data.legacyTarget.asset, form: onlyFrame };
+      queryView = true;
+    }
     if (strictRoute && initialLink?.path && !data.assets.some(asset => asset.path === initialLink.path))
       throw Error(`Design link target ${initialLink.path} is outside this scope.`);
     if (onlyFrame && data.assets.some(asset => asset.format === 'scene' && !asset.parts.some(part => part.name === onlyFrame)))

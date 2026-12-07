@@ -1,5 +1,6 @@
 import { sceneCatalog, scenePath } from './toolkit/scene-provider.mjs';
 import { createSceneCapture } from './toolkit/scene-capture.mjs';
+import { resolveLegacyFrame } from './link.mjs';
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 // License: Adapted from ARC's MIT License tooling/design-server.mjs.
@@ -403,8 +404,22 @@ export async function startServer({
     const implementation = sceneCatalog(sceneProvider());
     data.assets.push(...implementation.assets);
     data.groups = [...data.groups, ...implementation.groups];
+    let legacyScope;
+    const oldPath = url.searchParams.get('target') ?? (requested?.startsWith('asset:') ? requested.slice(6) : null);
+    const oldFrame = url.searchParams.get('target-frame') ?? url.searchParams.get('frame');
+    if (oldPath && sceneProvider() && !data.assets.some(asset => asset.path === oldPath)) {
+      const prefix = data.sourcePrefix ? data.sourcePrefix + '/' : '';
+      const source = oldPath.startsWith(prefix) ? oldPath : prefix + oldPath;
+      const matches = sceneProvider().legacyFrames.filter(entry => entry.source === source);
+      const frame = oldFrame ?? (matches.length === 1 ? matches[0].frame : null);
+      const mapped = frame && resolveLegacyFrame(activeProject, source, frame);
+      if (mapped) {
+        data.legacyTarget = { asset: scenePath(mapped), frame: mapped };
+        legacyScope = 'asset:' + scenePath(mapped);
+      } else if (matches.length) throw new Error('This source now uses real scenes. Choose an exact legacy frame or open the Implementation board.');
+    }
     const fixtureScope=fixtures?.states[url.searchParams.get('fixture')]?.scope;
-    const desired = fixtureScope ?? requested ?? 'all';
+    const desired = legacyScope ?? fixtureScope ?? requested ?? 'all';
     if (data.tokenSource) {
       try {
         const css = await readFile(path.join(data.directory, tokenFile), 'utf8');

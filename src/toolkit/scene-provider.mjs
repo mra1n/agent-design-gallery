@@ -8,6 +8,7 @@ export function normalizeSceneProvider(provider) {
   if (provider?.version !== 1 || typeof provider.start !== 'function' || !Array.isArray(provider.scenes))
     invalid('Expected version 1, a scenes array, and a start function.');
   const ids = new Set();
+  const relativeSource = value => typeof value === 'string' && value.length > 0 && !/^(?:[/\\]|[a-z]:)/i.test(value) && !value.split(/[\\/]/).some(part => !part || part === '.' || part === '..');
   const scenes = provider.scenes.map(scene => {
     if (typeof scene?.id !== 'string' || !sceneId.test(scene.id) || ids.has(scene.id))
       invalid('Every scene needs a unique lowercase ID (letters, digits, dots, underscores or hyphens).');
@@ -18,9 +19,21 @@ export function normalizeSceneProvider(provider) {
     const match = typeof (scene.viewport ?? '1440x900') === 'string' && /^(\d{1,4})x(\d{1,4})$/.exec(scene.viewport ?? '1440x900');
     if (!match || match.slice(1).some(value => Number(value) < 1 || Number(value) > 4096))
       invalid('Set viewport to WIDTHxHEIGHT (1–4096 pixels per side) for ' + scene.id + '.');
-    return { id: scene.id, title: scene.title, board: scene.board ?? 'Implementation', width: Number(match[1]), height: Number(match[2]) };
+    if (scene.sources !== undefined && (!Array.isArray(scene.sources) || scene.sources.some(value => !relativeSource(value))))
+      invalid('Set sources to project-relative paths for ' + scene.id + '.');
+    return { id: scene.id, title: scene.title, board: scene.board ?? 'Implementation', width: Number(match[1]), height: Number(match[2]), sources: scene.sources ?? [] };
   });
-  return { scenes, start: options => provider.start(options) };
+  const legacyFrames = provider.legacyFrames ?? [];
+  if (!Array.isArray(legacyFrames)) invalid('Set legacyFrames to an array.');
+  const aliases = new Set();
+  for (const entry of legacyFrames) {
+    if (!relativeSource(entry?.source) || typeof entry.frame !== 'string' || !entry.frame.trim() || !ids.has(entry.scene))
+      invalid('Every legacyFrames entry needs source, frame and an existing scene ID.');
+    const key = entry.source + '#' + entry.frame;
+    if (aliases.has(key)) invalid('Duplicate legacy frame ' + key + '.');
+    aliases.add(key);
+  }
+  return { scenes, legacyFrames, start: options => provider.start(options) };
 }
 
 export const scenePath = id => 'implementation/' + id + '.scene';
@@ -44,5 +57,22 @@ export function sceneTarget(target) {
   const selector = target.ready?.selector;
   if (target.ready !== undefined && (typeof selector !== 'string' || !selector.trim()))
     throw new Error('Set ready.selector to a non-empty CSS selector.');
-  return { url, selector };
+  const actions = target.actions ?? [];
+  if (!Array.isArray(actions) || actions.length > 64) throw new Error('Set actions to an array of up to 64 steps.');
+  for (const action of actions) {
+    if (!action || typeof action !== 'object' || Object.keys(action).length !== 1) throw new Error('Each action needs one operation.');
+    const [kind] = Object.keys(action), value = action[kind];
+    const string = value => typeof value === 'string' && value.trim();
+    if (['click', 'hover', 'waitFor'].includes(kind) ? !string(value) :
+        kind === 'fill' ? !string(value?.selector) || typeof value.value !== 'string' :
+        kind === 'press' ? !string(value?.selector) || !string(value.key) : true)
+      throw new Error('Use click, hover, waitFor, fill or press actions.');
+  }
+  const headers = target.headers ?? {};
+  if (!headers || Array.isArray(headers) || typeof headers !== 'object' || Object.entries(headers).some(([key, value]) =>
+    typeof value !== 'string' || /[\r\n]/.test(key + value) || /^(host|cookie|connection|content-length)$/i.test(key)))
+    throw new Error('Set headers to string HTTP header values without connection or cookie headers.');
+  if (target.clock !== undefined && (!Number.isFinite(Date.parse(target.clock)) || typeof target.clock !== 'string'))
+    throw new Error('Set clock to an ISO date string.');
+  return { url, selector, actions, headers, clock: target.clock };
 }

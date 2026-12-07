@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "flows": [{
+    "start": {"source": "design/modules/observation.tsx", "frame": "ready"},
+    "anchor": {"anchor": "receive"},
+    "ends": [{"source": "design/modules/observation.tsx", "frame": "received"}]
+  }],
+  "edges": [{
+    "id": "receive-observation",
+    "label": "接收观测",
+    "from": {"source": "design/modules/observation.tsx", "frame": "ready"},
+    "to": {"source": "design/modules/observation.tsx", "frame": "received"},
+    "trigger": {"on": "click", "target": {"anchor": "receive"}},
+    "duration": "--motion-switcher",
+    "easing": "--ease-switcher",
+    "phases": [[{"mode": "crossfade", "targets": [{"anchor": "receive"}], "properties": ["opacity"]}]],
+    "interrupt": "finish",
+    "reduced": "instant",
+    "focus": {"target": {"anchor": "receive"}}
+  }]
+}

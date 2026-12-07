@@ -1,5 +1,15 @@
 import { CliError } from './cli-output.mjs';
 import { readViewRoute, viewURL, viewerBase } from '../public/view-route.js';
+import { legacyFrameMappings, legacyFrameMatch } from './comments-scenes.mjs';
+
+// source is project-relative, exactly as declared in sceneProvider.legacyFrames.
+// Return a stable scene ID only for a unique alias; callers decide how to redirect.
+export function resolveLegacyFrame(config, source, frame) {
+  const match = legacyFrameMatch(legacyFrameMappings(config), source, frame);
+  if (match.state === 'ambiguous')
+    throw new CliError('MIGRATION_CONFLICT', '旧 source#frame 对应多个 scene，无法确定重定向目标。');
+  return match.scenes[0] ?? null;
+}
 
 export function previewTarget(options) {
   const { asset, frame, group, layer, tokens, base, comment, mode = 'query' } = options;

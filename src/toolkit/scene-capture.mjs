@@ -1,36 +1,50 @@
-import { launch } from './browser.mjs';
+import { launch, readyResources } from './browser.mjs';
 import { sceneTarget } from './scene-provider.mjs';
 
 const timeout = 15_000;
 const cancelled = () => new DOMException('Scene capture cancelled.', 'AbortError');
 
-function abortable(work, signal, dispose = () => {}) {
+function abortable(work, signal, dispose = () => {}, acquisitions) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    Promise.resolve().then(() => { signal.throwIfAborted(); return work(); }).then(value => {
-      if (signal.aborted) return dispose(value);
-      resolve(value);
-    }, reject).catch(() => {}).finally(() => signal.removeEventListener('abort', abort));
+    const completion = Promise.resolve().then(() => { signal.throwIfAborted(); return work(); }).then(async value => {
+      if (signal.aborted) await dispose(value);
+      else resolve(value);
+    }, reject);
+    acquisitions?.push(completion);
+    completion.catch(reject);
+    const remove = () => signal.removeEventListener('abort', abort);
+    completion.then(remove, remove);
   });
 }
 
-function release(batch) {
-  return Promise.allSettled([
-    batch.session?.then(session => session.close()),
-    batch.browser?.then(browser => browser.close()),
-  ]);
+async function release(batch) {
+  const deadline = AbortSignal.timeout(5000), failures = [...batch.cleanupFailures];
+  try {
+    const acquired = await abortable(() => Promise.allSettled(batch.acquisitions), deadline);
+    failures.push(...acquired.filter(result => result.status === 'rejected').map(result => result.reason));
+  } catch (error) { failures.push(error); }
+  // Finish late context disposal before closing its browser, within one shared deadline.
+  const results = await Promise.allSettled([batch.session, batch.browser].map(acquisition => acquisition?.then(resource => {
+    const closing = Promise.resolve().then(() => resource.close());
+    closing.catch(() => {});
+    return abortable(() => closing, deadline);
+  }, () => {})));
+  failures.push(...results.filter(result => result.status === 'rejected').map(result => result.reason));
+  if (failures.length) throw new AggregateError(failures, 'Scene cleanup failed.');
 }
 
 export function createSceneCapture() {
   const batches = new Map(), pending = new Set();
   let closed = false;
+  const cleanupFailures = [];
   function capture(provider, scene, theme) {
     if (closed) throw cancelled();
     let batch = batches.get(provider);
     if (!batch) {
-      batch = { controller: new AbortController(), jobs: new Map() };
+      batch = { controller: new AbortController(), jobs: new Map(), acquisitions: [], cleanupFailures: [] };
       batches.set(provider, batch);
     }
     const key = scene.id + ':' + theme;
@@ -42,7 +56,8 @@ export function createSceneCapture() {
         if (!batch.jobs.size && batches.get(provider) === batch) {
           batches.delete(provider);
           batch.controller.abort(cancelled());
-          await release(batch);
+          try { await release(batch); }
+          catch (error) { cleanupFailures.push(error); throw error; }
         }
       } finally { pending.delete(work); }
     });
@@ -56,6 +71,7 @@ export function createSceneCapture() {
       closed = true;
       for (const batch of batches.values()) batch.controller.abort(cancelled());
       await Promise.allSettled(pending.keys());
+      if (cleanupFailures.length) throw new AggregateError(cleanupFailures, 'Scene resources could not be fully released.');
     },
   };
 }
@@ -73,30 +89,64 @@ async function run(batch, provider, scene, theme) {
           throw new Error('start() must return an open() and close() method.');
         }
         return session;
-      }, startSignal, session => session.close());
+      }, startSignal, session => session.close(), batch.acquisitions);
     }
     const session = await abortable(() => batch.session, signal);
     stage = 'open';
-    const { url, selector } = sceneTarget(await abortable(() => session.open(scene.id, { signal }), signal));
+    const viewport = { width: scene.width, height: scene.height };
+    const { url, selector, actions, headers, clock } = sceneTarget(await abortable(() => session.open(scene.id, { signal, theme, viewport }), signal));
     stage = 'browser';
-    batch.browser ??= abortable(launch, batch.controller.signal, browser => browser.close());
+    batch.browser ??= abortable(launch, batch.controller.signal, browser => browser.close(), batch.acquisitions);
     const browser = await abortable(() => batch.browser, signal);
     context = await abortable(() => browser.newContext({
-      viewport: { width: scene.width, height: scene.height }, colorScheme: theme,
+      viewport, colorScheme: theme, extraHTTPHeaders: headers,
       reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block',
-    }), signal, value => value.close());
+    }), signal, value => value.close(), batch.acquisitions);
     const page = await abortable(async () => {
       await context.routeWebSocket('**/*', socket => socket.close());
-      await context.route('**/*', route => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
-      return context.newPage();
+      const page = await context.newPage();
+      await context.route('**/*', route => {
+        try {
+          const request = route.request();
+          if (new URL(request.url()).origin !== url.origin ||
+            request.isNavigationRequest() && request.frame().page() !== page) return route.abort();
+          return route.continue();
+        } catch { return route.abort(); }
+      });
+      // Inspect headers before Chromium follows redirects. Native navigation preserves
+      // document URLs, relative resources, cookies, method rewrites and streaming SSE.
+      const protocol = await context.newCDPSession(page);
+      protocol.on('Fetch.requestPaused', async event => {
+        try {
+          const location = event.responseHeaders?.find(header => header.name.toLowerCase() === 'location')?.value;
+          const redirect = [301, 302, 303, 307, 308].includes(event.responseStatusCode);
+          if (new URL(event.request.url).origin !== url.origin ||
+            redirect && location && new URL(location, event.request.url).origin !== url.origin)
+            await protocol.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'BlockedByClient' });
+          else await protocol.send('Fetch.continueResponse', { requestId: event.requestId });
+        } catch {
+          await protocol.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+        }
+      });
+      await protocol.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response' }] });
+      return page;
     }, signal);
+    if (clock) await abortable(() => page.clock.setFixedTime(new Date(clock)), signal);
     stage = 'navigate';
     const response = await abortable(() => page.goto(url.href, { waitUntil: 'load', timeout }), signal);
     if (!response?.ok() || new URL(page.url()).origin !== url.origin)
       throw new Error(response ? 'The preview returned HTTP ' + response.status() + ' or left its origin.' : 'The preview did not respond.');
+    stage = 'actions';
+    for (const action of actions) {
+      const [kind] = Object.keys(action), value = action[kind];
+      const node = page.locator('css=' + (typeof value === 'string' ? value : value.selector));
+      await abortable(() => kind === 'click' ? node.click({ timeout }) : kind === 'hover' ? node.hover({ timeout }) :
+        kind === 'fill' ? node.fill(value.value, { timeout }) : kind === 'press' ? node.press(value.key, { timeout }) :
+        node.first().waitFor({ state: 'visible', timeout }), signal);
+    }
     stage = 'ready';
     if (selector) await abortable(() => page.locator('css=' + selector).first().waitFor({ state: 'visible', timeout }), signal);
-    await abortable(() => page.evaluate(() => document.fonts.ready.then(() => {})), signal);
+    await abortable(() => page.evaluate(readyResources), signal);
     stage = 'capture';
     return await abortable(() => page.screenshot({ animations: 'disabled', timeout }), signal);
   } catch (error) {
@@ -104,6 +154,7 @@ async function run(batch, provider, scene, theme) {
     const detail = signal.aborted || error.name === 'TimeoutError' ? 'Timed out.' : String(error.message ?? error).split('\n')[0];
     throw new Error('Scene ' + scene.id + ' (' + stage + '): ' + detail, { cause: error });
   } finally {
-    await context?.close().catch(() => {});
+    if (context) try { await abortable(() => context.close(), AbortSignal.timeout(5000)); }
+    catch (error) { batch.cleanupFailures.push(error); throw error; }
   }
 }

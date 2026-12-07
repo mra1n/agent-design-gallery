@@ -11,12 +11,6 @@ import { VERSION } from '../src/toolkit/config.mjs';
 const exec = promisify(execFile);
 const tokensFile = path.resolve(import.meta.dirname, '../design/tokens.css');
 
-export const hubFixtures = {
-  'hub-home-desktop': '/',
-  'hub-home-phone': '/',
-  'hub-switcher': '/p/atlas/',
-  'hub-key-required': '/',
-};
 
 async function git(directory, args, date) {
   const env = date ? { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : process.env;
@@ -137,21 +131,5 @@ export async function startFixtureHub(port, stateDirectory) {
   } catch (error) {
     await Promise.allSettled([liveViewer.close(), unproxyable.close()]);
     throw error;
-  }
-}
-
-export async function readyFixtureHub(page, name) {
-  if (name === 'hub-key-required') {
-    await page.setExtraHTTPHeaders({ 'X-Forwarded-Proto': 'https' });
-    await page.reload();
-    await page.getByRole('heading', { name: 'Key required' }).waitFor();
-  } else if (name === 'hub-switcher') {
-    await page.waitForFunction(() => window.__adg?.ready);
-    await page.getByRole('button', { name: 'Switch project: Atlas' }).click();
-    await page.getByRole('navigation', { name: 'Project switcher' }).waitFor();
-    await page.getByPlaceholder('Find project or instance…').waitFor();
-  } else {
-    await page.locator('#projects').getByText('Atlas', { exact: true }).waitFor();
-    await page.locator('#instances').getByText('atlas.wt/hub-review', { exact: true }).waitFor();
   }
 }

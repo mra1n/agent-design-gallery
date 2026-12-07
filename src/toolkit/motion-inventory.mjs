@@ -30,7 +30,8 @@ function codeFiles(config) {
   try {
     const output = execFileSync('git', ['ls-files','-z','--cached','--others','--exclude-standard','--','.'],
       { cwd: config.root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore','pipe','ignore'] });
-    return [...new Set(output.split('\0').filter(codeFile))].sort();
+    return [...new Set(output.split('\0').filter(codeFile))]
+      .filter(name => lstatSync(path.join(config.root, name), { throwIfNoEntry: false }) !== undefined).sort();
   } catch {
     const visit = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
       if (entry.name.startsWith('.') || excluded.has(entry.name)) return [];

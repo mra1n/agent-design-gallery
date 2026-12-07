@@ -6,10 +6,11 @@ import { realpathSync } from 'node:fs';
 import { VERSION, loadConfig } from './toolkit/config.mjs';
 import { CliError, createOutput, withHumanOutput } from './cli-output.mjs';
 
-const commands = ['comments', 'open', 'link', 'serve', 'root', 'service', 'skill', 'migrate', 'init', 'check', 'render', 'compare', 'diff', 'review', 'owner', 'impact', 'inspect', 'motion'];
+const commands = ['scene', 'comments', 'open', 'link', 'serve', 'root', 'service', 'skill', 'migrate', 'init', 'check', 'render', 'compare', 'diff', 'review', 'owner', 'impact', 'inspect', 'motion'];
 const targetOptions = '[--asset=<path> [--frame=<name>] | --group=<name> | --layer=<name> | --tokens] [--mode=query|path] [--base=<rev>]';
 const usage = {
-  comments: '[[list] [--status=open|resolved|all] [--source=<path>] [--frame=<name>] | read <n> | reply <n> --author=<name> --message=<text> | resolve <n> --author=<name> [--message=<text>]] [--state-dir=<path>] [--json]',
+  scene: 'list|check|render [id...] [--file=<project-path>] [--theme=both|light|dark|system] [--out-dir=<path>] [--json]',
+  comments: '[migrate [--apply] | [list] [--status=open|resolved|all] [--source=<path>] [--frame=<name>] | read <n> | reply <n> --author=<name> --message=<text> | resolve <n> --author=<name> [--message=<text>]] [--state-dir=<path>] [--json]',
   open: `[directory] [--port=<n>] [--no-open] [--state-dir=<path>] ${targetOptions}`,
   link: `<viewer-url> [--comment=<n> | ${targetOptions}]`,
   serve: '[--port=4310] [--state-dir=<path>] [--print-key | --rotate-key]',
@@ -20,25 +21,26 @@ const usage = {
   migrate: '[project]', init: '', check: '[source...] [--transitions] [--read-only] [--source-only] [--motion-only] [--motion-details] [--impacted --base=<rev> [--frame=<name>] [--theme=both|light|dark|system] [--state-dir=<path>] [--explain]]', render: '[source...] [--frame=<name>] [--theme=system|light|dark|both] [--scale=2] [--out-dir=<path>] [--json] [--base=<rev>] [--impacted [--state-dir=<path>] [--explain]]',
   compare: '<source> --frame=<name>... [--fixture=<name>] [--region=<name> | --selector=<css> | --page] [--origin="<x> <y>"] [--click=<name>...] [--viewport=<w>x<h>] [--no-screenshots] | [source...] --all [--no-screenshots] | [source...] --impacted --base=<rev> [--frame=<name>...] [--no-screenshots] [--state-dir=<path>] [--explain]',
   diff: '[source...] --base=<rev> [--frame=<name>] [--theme=both|light|dark|system] [--scale=2] [--out-dir=<path>] [--json] [--impacted [--state-dir=<path>] [--explain]]',
-  review: '[source[#frame]...] (--base=<rev> [--head=<rev>] | --commit=<rev>... | [--frame=<name>...] [--group=<name>...] [--layer=<name>...] [--kind=<screen|specimen|host>...] [--exempt] [--proposed]) [--title=<text>] [--format=html|png|embed] [--target=codex|antigravity] [--theme=system|light|dark] [--out=<file>] [--viewer-url=<project-url>] [--no-difference] [--max-frames=<n>] [--scale=<n>] [--exact] [--json]',
+  review: '[--scene=<id>... | --scenes] [source[#frame]...] (--base=<rev> [--head=<rev>] | --commit=<rev>... | [--frame=<name>...] [--group=<name>...] [--layer=<name>...] [--kind=<screen|specimen|host>...] [--exempt] [--proposed]) [--title=<text>] [--format=html|png|embed] [--target=codex|antigravity] [--theme=both|system|light|dark] [--out=<file>] [--viewer-url=<project-url>] [--no-difference] [--max-frames=<n>] [--scale=<n>] [--exact] [--json]',
   owner: '[--transitions] (--transition=<id> | --file=<path|directory|glob> [--line=<n>] [--symbol=<name>] | --text=<text> [--contains] [--locale=<tag>] | --color=<css> | --token=<name> | --part=<source>[#<Export>]) [--theme=both|light|dark|system] [--state-dir=<path>] [--json]',
   inspect: '[--transition=<id> [--explain] | <source> --frame=<name> --transitions] [source] [--frame=<name>] [--theme=both|light|dark|system] [--part=<source>#<Export> | --element=<id> | --text=<text> [--contains]] [--depth=<n|all>] [--fields=<groups>] [--wrappers=semantic|all] [--expand] [--state-dir=<path>] [--json]',
   impact: '[--transitions] (--source=<path>... [--part=<name>] | --token=<name>... | --file=<path|directory|glob> [--line=<n>] [--symbol=<name>] | --base=<rev> [--head=<rev>]) [--theme=both|light|dark|system] [--explain] [--state-dir=<path>] [--json]',
 };
 const details = {
+  scene: 'List project-owned scene declarations without starting a server, or validate and capture the real application in isolated browser contexts. check and render default to both themes. Failed captures are reported by scene and stage with exit 2.',
   motion: 'Export project motion tokens, raw spring parameters and ambient duration ranges. --css emits a token stylesheet with generated linear() springs. --coverage audits motion adoption without building frames. Exit 0 clean, 1 findings, 2 invalid or incomplete.',
-  comments: 'List open project comment threads by default, or read, reply to or resolve a thread by number, #number or ID. Run from the project directory.',
+  comments: '在项目目录列出、读取、回复或解决评论。migrate 默认预演旧 Frame 到场景的转换；--apply 备份后应用，无法可靠定位的元素评论保留原历史。',
   migrate: 'Rename a project configuration and runtime imports, update editor paths and ignore entries, remove old generated files and regenerate declarations. Refuses mixed config names; safe to run again.',
   serve: 'Run the resident multi-project hub on 127.0.0.1. Projects build on viewer access and idle viewers stop after five minutes. --print-key prints the key and exits; --rotate-key rotates the running hub key and exits. Forwarded data requests require a header or query key; direct-local requests are exempt.',
   service: 'Manage the macOS resident hub LaunchAgent. install creates or updates it with RunAtLoad and KeepAlive, recording absolute Node/CLI paths. --port and --public-origin apply only to install. Set --public-origin to an HTTP(S) origin for public comment links. Reinstalling keeps the port, state directory and public origin unless specified. status prints JSON; logs prints the last 200 lines per log. Uninstall retains state and logs. migrate moves old hub state and replaces its LaunchAgent, then lists other agents referencing the old state path. --state-dir selects the migration destination. Other platforms are unsupported.',
   skill: 'List, locate or install bundled ADG agent skills (adg-setup, adg-design). Runs without a project configuration. Use --target=codex|claude-code|antigravity|cursor|agents for a standard user skills directory, or --dir=<path> for a custom or project-local directory.',
   root: 'Manage registered scan roots. add scans immediately. scan rescans registered roots only; depth is 0 through 3. Hidden directories, node_modules and Git worktrees are skipped.',
-  open: 'Browse TSX, Mermaid architecture sources and legacy SVG designs on an independent random-port server.', init: 'Create design sources, tokens and editor configuration without overwriting files.',
+  open: '在独立随机端口服务中浏览真实应用场景、独立 TSX 研究与 Mermaid 架构图。', init: 'Create design sources, tokens and editor configuration without overwriting files.',
   link: 'Print a clean ADG preview URL. --comment=<n> opens a comment thread. --base=<rev> enables Git overlays for architecture diagrams. Query mode isolates a target. Path mode locates it in the design hierarchy.',
-  check: 'Check import direction and every selected frame in both themes. Whole-project checks also run configured source hygiene. --source-only runs just source hygiene without writing files or opening Chromium. --read-only skips generated types and build files. --impacted --base=<rev> evaluates scheduled current rows; proven rows remain not_checked with partial coverage.', render: 'Render selected frames as PNG. Defaults to the system theme at 2× (current macOS appearance, otherwise light; pass --theme=both for both themes) and reports the resolved themes. --impacted --base=<rev> captures scheduled plain current frames and reports deletions, with operation-local proofs for skipped rows. Ordinary architecture --base produces proposal overlays; --impacted never does. --json prints completed captures and impact coverage, including zero-job runs.',
+  check: '有 sceneProvider 的全项目检查附加两主题 data.sceneChecks；任一失败使检查不完整。Check import direction and every selected frame in both themes. Whole-project checks also run configured source hygiene. --source-only runs just source hygiene without writing files or opening Chromium. --read-only skips generated types and build files. --impacted --base=<rev> evaluates scheduled current rows; proven rows remain not_checked with partial coverage.', render: '有 sceneProvider 且无 source 时，默认导出全部真实场景的两主题 PNG，使用声明视口。显式研究源：Render selected frames as PNG. Defaults to the system theme at 2× (current macOS appearance, otherwise light; pass --theme=both for both themes) and reports the resolved themes. --impacted --base=<rev> captures scheduled plain current frames and reports deletions, with operation-local proofs for skipped rows. Ordinary architecture --base produces proposal overlays; --impacted never does. --json prints completed captures and impact coverage, including zero-job runs.',
   compare: 'Compare fixture text positions. Flags override Frame fixture and capture. --all writes a summary for every fixture frame.',
   diff: 'Compare the Git base and working-tree source/frame union. Existing frames require exact pixels and CSS/device size; added Frame parent declarations enable structural part evidence under diff.thresholds. Defaults to both themes at 2× and <configured output>/diff, overwriting previous diff artifacts and writing a self-contained index.html review page, before/after/difference PNGs and report.json. --impacted also writes review-sheet.png with up to 12 image cards at 2× plus lists of removed and moved frames. The sheet uses the explicit single theme or system appearance. --theme=system resolves the current macOS appearance, otherwise light. --impacted captures only scheduled rows (both themes when either theme of a frame is impacted); unqualified both-theme runs count fresh proofs toward full coverage. Required parents/support always capture. A structural batch requires all existing frames in both themes; source/frame/theme restrictions report partial coverage. Exit 0 identical/structural, 1 changed, 2 incomplete.',
-  review: 'Generate one review of a Git base against the working tree, a target --head=<rev> commit, one or more --commit=<rev> commits (each compared against its first parent and grouped into one review), or a selected frame set without a Git diff (positional source[#frame] targets, --frame, --group, --layer, --kind, --exempt, or --proposed). Defaults to interactive HTML, the system theme and <configured output>/review.html, with a live Light/Dark preview toggle. Use --title=<text> to label a review batch. Use --no-difference with --format=html on Git diffs to omit pixel-difference PNGs and keep only live Before/After code previews. Git diff HTML previews at most 16 prioritized frames and lists the rest by name; selection HTML previews every selected frame by default; --max-frames=<n> changes the limit and 0 previews every frame. Use --format=embed for compact inline review and --target=codex for a chat fragment (review-codex-embed.html) or --target=antigravity for a complete document (review-embed.html). An explicit target overrides ADG_EMBED_TARGET; an undeclared target defaults to antigravity. Use --format=png for a static review.png. --out must match the selected format. Git diff mode uses structural prefiltering with pixel comparison for the remaining frames (live-only hybrid reviews default to 1× ordinary captures; --exact forces pixel comparison for every scheduled frame). Use --scale to override capture scale. A registered hub supplies HTML frame links, or set --viewer-url. Exit 0 when written, including changes, or 2 for incomplete generation.',
+  review: '有 sceneProvider 且无显式研究源时，默认生成全部真实场景的两主题离线 HTML；--scene 可重复选集，--base 与可选 --head 比较 Git 两端。场景不接受旧 Frame/scale/embed 选项。显式研究源：Generate one review of a Git base against the working tree, a target --head=<rev> commit, one or more --commit=<rev> commits (each compared against its first parent and grouped into one review), or a selected frame set without a Git diff (positional source[#frame] targets, --frame, --group, --layer, --kind, --exempt, or --proposed). Defaults to interactive HTML, the system theme and <configured output>/review.html, with a live Light/Dark preview toggle. Use --title=<text> to label a review batch. Use --no-difference with --format=html on Git diffs to omit pixel-difference PNGs and keep only live Before/After code previews. Git diff HTML previews at most 16 prioritized frames and lists the rest by name; selection HTML previews every selected frame by default; --max-frames=<n> changes the limit and 0 previews every frame. Use --format=embed for compact inline review and --target=codex for a chat fragment (review-codex-embed.html) or --target=antigravity for a complete document (review-embed.html). An explicit target overrides ADG_EMBED_TARGET; an undeclared target defaults to antigravity. Use --format=png for a static review.png. --out must match the selected format. Git diff mode uses structural prefiltering with pixel comparison for the remaining frames (live-only hybrid reviews default to 1× ordinary captures; --exact forces pixel comparison for every scheduled frame). Use --scale to override capture scale. A registered hub supplies HTML frame links, or set --viewer-url. Exit 0 when written, including changes, or 2 for incomplete generation.',
   owner: 'Find owning design sources, parts, frames and tokens from an implementation path, rendered text, absolute CSS color or token name. Paths resolve from the project root; quote globs. --part reverses the lookup from a design source or source#Export to implementation bindings with resolved files and symbol regions. --line returns the containing export/anchor region, including unmapped exports; non-exported helpers belong to the preceding export. Text is NFC/whitespace normalized and exact unless --contains; --locale filters exact Frame locale tags without translation. Colors use 8-bit sRGB RGBA equality. Owner evidence is scoped to the query: mappings for files, text runs for text, computed paint for colors and authored references for tokens. Text authoredIn lists literal-search copy candidates; escaped or concatenated strings may be missed. Color evidence may include compact same-element/property references. Defaults to both themes. Broad color/token JSON can be around 100 KB; read owners first and narrow with --theme. Empty, stale and ambiguous results exit 0; invalid/incomplete requests exit 2.',
   inspect: 'Read TSX frame structure, text, CSS-pixel boxes, computed styles and token-reference evidence. Without a unique frame, return a catalog. Default: both themes, all fields, full depth. Field groups: structure,layout,typography,color,text. Shared styles, semantic wrappers, repeated subtrees and a sparse dark delta keep the default compact. --expand reconstructs ordinary element records for both themes. No consumer application or viewer is started. Exit 0 completed observation, 2 invalid/incomplete.',
   impact: 'Query direct/transitive candidates from sources, named parts, tokens or implementation mappings, or compare exact Git endpoints. --base includes staged, unstaged and untracked working files; --head selects another exact commit. Hypothetical selectors cannot prove skips; token candidates assume unchanged Tailwind classification. Git mode validates both endpoint source sets and compares eligible materialized inputs, reusing deterministic builds. Closure or occurrence absence never proves safety. Groups merge equal theme and same-source frame records; noncandidate proofs remain counts. --explain samples witnesses/digests without splitting groups. No browser launch. Render/check/diff --impacted compute their own operation-local proofs. Exit 0 completed, including empty/stale mappings; 2 invalid/incomplete.',
@@ -62,13 +64,14 @@ function parseCli(args, env = process.env) {
   const explicit = commands.includes(args[0]), command = explicit ? args[0] : 'open';
   const options = { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, json: { type: 'boolean' } };
   const locators = ['asset', 'frame', 'group', 'layer', 'mode', 'base'];
-  const strings = { comments: ['status', 'source', 'frame', 'author', 'message', 'state-dir'], open: ['port', 'state-dir', ...locators], link: [...locators, 'comment'], serve: ['port', 'state-dir'], root: ['depth', 'state-dir'], service: ['port', 'state-dir', 'public-origin'], skill: ['target', 'dir'], check: ['base', 'frame', 'theme', 'state-dir'], render: ['scale', 'frame', 'theme', 'out-dir', 'base', 'state-dir'], diff: ['base', 'frame', 'theme', 'scale', 'out-dir', 'state-dir'], compare: ['frame', 'fixture', 'region', 'selector', 'viewport', 'origin', 'base', 'state-dir'], owner: ['transition','file', 'text', 'color', 'token', 'part', 'line', 'symbol', 'locale', 'theme', 'state-dir'], impact: ['source', 'part', 'token', 'file', 'line', 'symbol', 'base', 'head', 'theme', 'state-dir'], inspect: ['transition','frame','theme','part','element','text','depth','fields','wrappers','state-dir'] };
+  const strings = { scene: ['theme', 'out-dir', 'file'], comments: ['status', 'source', 'frame', 'author', 'message', 'state-dir'], open: ['port', 'state-dir', ...locators], link: [...locators, 'comment'], serve: ['port', 'state-dir'], root: ['depth', 'state-dir'], service: ['port', 'state-dir', 'public-origin'], skill: ['target', 'dir'], check: ['base', 'frame', 'theme', 'state-dir'], render: ['scale', 'frame', 'theme', 'out-dir', 'base', 'state-dir'], diff: ['base', 'frame', 'theme', 'scale', 'out-dir', 'state-dir'], compare: ['frame', 'fixture', 'region', 'selector', 'viewport', 'origin', 'base', 'state-dir'], owner: ['transition','file', 'text', 'color', 'token', 'part', 'line', 'symbol', 'locale', 'theme', 'state-dir'], impact: ['source', 'part', 'token', 'file', 'line', 'symbol', 'base', 'head', 'theme', 'state-dir'], inspect: ['transition','frame','theme','part','element','text','depth','fields','wrappers','state-dir'] };
   for (const name of strings[command] ?? []) options[name] = { type: 'string' };
   if (command === 'review') {
     for (const name of ['base', 'head', 'format', 'target', 'theme', 'out', 'viewer-url', 'max-frames', 'scale', 'title']) options[name] = { type: 'string' };
-    for (const name of ['commit', 'frame', 'group', 'layer', 'kind']) options[name] = { type: 'string', multiple: true };
-    for (const name of ['exact', 'no-difference', 'exempt', 'proposed']) options[name] = { type: 'boolean' };
+    for (const name of ['scene', 'commit', 'frame', 'group', 'layer', 'kind']) options[name] = { type: 'string', multiple: true };
+    for (const name of ['scenes', 'exact', 'no-difference', 'exempt', 'proposed']) options[name] = { type: 'boolean' };
   }
+  if (command === 'comments') options.apply = { type: 'boolean' };
   if (command === 'serve') for (const name of ['print-key', 'rotate-key']) options[name] = { type: 'boolean' };
   if (command === 'open') options['no-open'] = { type: 'boolean' };
   if (command === 'open' || command === 'link') options.tokens = { type: 'boolean' };
@@ -92,6 +95,13 @@ function parseCli(args, env = process.env) {
   const { values, positionals } = parsed;
   if (globalJson) values.json = true;
   if (!values.help && !values.version) {
+    if (command === 'scene') {
+      const [action, ...ids] = positionals;
+      if (!['list', 'check', 'render'].includes(action) || ids.some(id => !id.trim()) ||
+          values.theme !== undefined && !['both', 'light', 'dark', 'system'].includes(values.theme) ||
+          values['out-dir'] !== undefined && action !== 'render' ||
+          action === 'list' && values.theme !== undefined) throw new CliError('USAGE_INVALID', 'Choose scene list, check or render; run adg scene --help.');
+    }
     if (command === 'motion' && (positionals.length || values.css && (values.json || values.coverage)))
       throw new CliError('USAGE_INVALID', 'Choose --css, --json, or --coverage [--json].');
     if (command === 'check' && ((values['motion-only'] && (positionals.length || values.impacted || values.transitions)) ||
@@ -115,7 +125,7 @@ function parseCli(args, env = process.env) {
       const hasDiffMode = hasBase || hasHead || hasCommits;
       const hasSelectionMode = !hasDiffMode && (hasSelectionFlags || positionals.length > 0);
       const modeCount = Number(hasBase) + Number(hasCommits) + Number(hasSelectionMode);
-      const modeInvalid = modeCount !== 1 ||
+      const modeInvalid = (modeCount !== 1 && !(modeCount === 0 && !positionals.length)) ||
         (hasDiffMode && hasSelectionFlags) ||
         (hasBase && !values.base.trim()) ||
         (hasHead && (!hasBase || !values.head.trim())) ||
@@ -125,10 +135,20 @@ function parseCli(args, env = process.env) {
         layers.some(value => !value.trim()) ||
         kinds.some(value => !['screen', 'specimen', 'host'].includes(value)) ||
         (values.title !== undefined && !values.title.trim());
-      if (modeInvalid ||
+      const sceneMode = values.scenes || values.scene?.length;
+      if (sceneMode) {
+        if (positionals.length || values.commit || hasSelectionFlags || values.exact || values['no-difference'] || values.target ||
+            values['max-frames'] || values.scale || values['viewer-url'] || !['html', undefined].includes(values.format) ||
+            values.scene?.some(id => !id.trim()) || values.head && !values.base ||
+            values.base !== undefined && !values.base.trim() || values.head !== undefined && !values.head.trim() ||
+            values.title !== undefined && !values.title.trim() || values.out !== undefined && !values.out.endsWith('.html') ||
+            values.theme !== undefined && !['both', 'light', 'dark', 'system'].includes(values.theme))
+          throw new CliError('USAGE_INVALID', 'Use review --scene=<id>... or --scenes with optional --base, --head, --theme, --title and --out.');
+      }
+      if (!sceneMode && (modeInvalid ||
           !['html', 'png', 'embed'].includes(format) ||
-          (values.theme !== undefined && !['system', 'light', 'dark'].includes(values.theme)) ||
-          (values.out !== undefined && !values.out.toLowerCase().endsWith(extension)) || values['viewer-url'] === '') {
+          (values.theme !== undefined && !['system', 'light', 'dark'].includes(values.theme) && !(values.theme === 'both' && !positionals.length && !hasSelectionFlags && !hasCommits)) ||
+          (values.out !== undefined && !values.out.toLowerCase().endsWith(extension)) || values['viewer-url'] === '')) {
         throw new CliError('USAGE_INVALID', 'Set --base=<rev> [--head=<rev>], --commit=<rev>..., or a frame selection (source[#frame], --frame, --group, --layer, --kind, --exempt, --proposed); choose one theme and format and match --out to the format; run adg review --help.');
       }
       if (hasSelectionMode && (values.exact || values['no-difference'])) {
@@ -232,11 +252,13 @@ function parseCli(args, env = process.env) {
     }
     if (command === 'comments') {
       const [action = 'list', id, ...extra] = positionals;
+      const migration = action === 'migrate';
       const write = action === 'reply' || action === 'resolve';
       const hasFilter = ['status', 'source', 'frame'].some(key => values[key] !== undefined);
       if (!commentActions.includes(action) || extra.length ||
-          (action === 'list' ? id !== undefined : !id?.trim() || hasFilter) ||
+          (action === 'list' || migration ? id !== undefined : !id?.trim() || hasFilter) ||
           (write ? values.author === undefined : values.author !== undefined || values.message !== undefined) ||
+          (values.apply && !migration || migration && hasFilter) ||
           (action === 'reply' && values.message === undefined) ||
           strings.comments.some(key => values[key] !== undefined && !values[key].trim()) ||
           (values.status !== undefined && !['open', 'resolved', 'all'].includes(values.status))) {
@@ -254,10 +276,10 @@ const rootActions = ['add', 'remove', 'list', 'scan'];
 const serviceActions = ['install', 'uninstall', 'status', 'logs', 'migrate'];
 const skillActions = ['list', 'path', 'install'];
 const skillTargetNames = ['codex', 'claude-code', 'antigravity', 'cursor', 'agents'];
-const commentActions = ['list', 'read', 'reply', 'resolve'];
+const commentActions = ['list', 'read', 'reply', 'resolve', 'migrate'];
 
 function commandIdentity({ command, positionals = [], values }) {
-  const actions = command === 'root' ? rootActions : command === 'service' ? serviceActions : command === 'skill' ? skillActions : command === 'comments' ? commentActions : [];
+  const actions = command === 'scene' ? ['list', 'check', 'render'] : command === 'root' ? rootActions : command === 'service' ? serviceActions : command === 'skill' ? skillActions : command === 'comments' ? commentActions : [];
   const action = positionals[0] ?? ((command === 'comments' || command === 'skill') && !values?.help ? 'list' : undefined);
   return actions.includes(action) ? `${command} ${action}` : command;
 }
@@ -310,10 +332,27 @@ async function dispatch({ command, values, positionals }, cwd, output, serviceOp
     return {data:values['print-key'] ? {action:'print-key',stateDirectory,key} : {action:'rotate-key',stateDirectory,rotated:true}};
   }
   const config = await loadConfig(cwd);
+  if (command === 'scene') {
+    const result = await (await import('./toolkit/scene-commands.mjs')).sceneCommand(config, positionals[0], positionals.slice(1), values);
+    if (!values.json) output.log(JSON.stringify(result.data, null, 2));
+    return result;
+  }
+  if (command === 'review' && (values.scenes || values.scene?.length || config.sceneProvider && !positionals.length && !['commit', 'frame', 'group', 'layer', 'kind', 'exempt', 'proposed'].some(key => values[key] !== undefined))) {
+    if (['target', 'no-difference', 'max-frames', 'scale', 'viewer-url'].some(key => values[key] !== undefined))
+      throw new CliError('USAGE_INVALID', 'Scene reviews accept base, head, theme, title and out. Select explicit design sources for authored-frame review options.');
+    const result = await (await import('./toolkit/scene-review.mjs')).sceneReview(config, values.scene ?? [], values);
+    if (!values.json) output.log(JSON.stringify(result.data, null, 2));
+    return result;
+  }
   if (command === 'comments') {
     const [action = 'list', id] = positionals;
     const stateDir = values['state-dir'] ? path.resolve(cwd, values['state-dir']) : undefined;
-    const { changeComment, listComments, readCommentContext } = await import('./comments.mjs');
+    const { changeComment, listComments, readCommentContext, migrateComments } = await import('./comments.mjs');
+    if (action === 'migrate') {
+      const data = await migrateComments(config, stateDir, { apply: !!values.apply });
+      if (!values.json) output.log(JSON.stringify(data, null, 2));
+      return { data };
+    }
     const data = action === 'list'
       ? await listComments(config.root, stateDir, { status: values.status ?? 'open', source: values.source, frame: values.frame })
       : action === 'read'
@@ -359,8 +398,29 @@ async function dispatch({ command, values, positionals }, cwd, output, serviceOp
   if (command === 'compare') return (await import('./toolkit/compare.mjs')).compare(config, positionals, values, {log:output.log});
   if (command === 'diff') return (await import('./toolkit/diff.mjs')).diff(config, positionals, values, { log: output.log });
   if (command === 'review') return (await import('./toolkit/review.mjs')).review(config, values, { log: output.log, sources: positionals });
+  if (command === 'render' && config.sceneProvider && !positionals.length && !values.impacted && !values.base) {
+    if (values.frame !== undefined || values.scale !== undefined)
+      throw new CliError('USAGE_INVALID', 'Scene rendering uses declared viewports. Use adg scene render <id> or select an explicit design source for frame and scale options.');
+    const result = await (await import('./toolkit/scene-commands.mjs')).sceneCommand(config, 'render', [], values);
+    if (!values.json) output.log(JSON.stringify(result.data, null, 2));
+    return result;
+  }
   const toolkit = await import('./toolkit/commands.mjs');
-  return command === 'check' ? toolkit.check(config, positionals, values, output.log, output.progress) : toolkit.render(config, positionals, values, output.log);
+  let result, sourceFailure;
+  const includeScenes = command === 'check' && config.sceneProvider && !positionals.length && !values['source-only'] && !values['motion-only'];
+  try { result = command === 'check' ? await toolkit.check(config, positionals, values, output.log, output.progress) : await toolkit.render(config, positionals, values, output.log); }
+  catch (error) {
+    if (!includeScenes || !error.data) throw error;
+    sourceFailure = error;
+    result = { data: error.data, warnings: error.warnings };
+  }
+  if (includeScenes) {
+    result.data.sceneChecks = await (await import('./toolkit/scene-commands.mjs')).captureScenes(config, [], { theme: 'both' });
+    result.data.complete = result.data.complete && result.data.sceneChecks.complete;
+    if (sourceFailure) throw sourceFailure;
+    if (!result.data.sceneChecks.complete) throw new CliError('CHECK_FAILED', 'Some application scenes failed.', { data: result.data, warnings: result.warnings });
+  }
+  return result;
 }
 async function main(args = process.argv.slice(2), cwd = process.cwd(), {
   stdout = process.stdout.write.bind(process.stdout), stderr = process.stderr.write.bind(process.stderr),

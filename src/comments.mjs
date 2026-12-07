@@ -8,10 +8,12 @@ import { isFeatureInternal, listSources, readGroups } from './toolkit/project.mj
 import { currentHead } from './toolkit/arch-git.mjs';
 import { groupAssets } from '../public/assets.js';
 import { hubProjectURL } from './hub/project-link.mjs';
+import { sceneCatalog } from './toolkit/scene-provider.mjs';
+import { legacyFrameMappings, legacyFrameMatch, sceneCommentAnchor, sceneFromSource, validSceneId, validSceneViewport } from './comments-scenes.mjs';
 
 const defaultStateDirectory = path.join(os.homedir(), '.agent-design-gallery');
 const statuses = ['open', 'resolved', 'all'];
-const kinds = ['element', 'frame', 'source', 'chapter'];
+const kinds = ['element', 'frame', 'source', 'chapter', 'scene'];
 const viewerActions = ['create', 'reply', 'edit', 'delete', 'delete-thread', 'move', 'resolve', 'reopen'];
 const user = { kind: 'user' };
 const invalid = message => new CliError('USAGE_INVALID', message);
@@ -71,9 +73,9 @@ async function withProjectLock(file, mutate) {
   } finally { await rm(candidate, { recursive: true, force: true }); }
 }
 
-async function readStore(file) {
+async function readStore(file, contents) {
   let data;
-  try { data = JSON.parse(await readFile(file, 'utf8')); }
+  try { data = JSON.parse(contents ?? await readFile(file, 'utf8')); }
   catch (error) {
     if (error.code === 'ENOENT') return { nextNumber: 1, threads: [] };
     if (error instanceof SyntaxError) throw new CliError('STATE_INVALID', `Invalid comments file: ${file}`, { cause: error });
@@ -99,7 +101,7 @@ function findThread(threads, id) {
   return index;
 }
 
-const sourcePath = value => string(value) && /\.(tsx|svg)$/i.test(value) && !/[\\:\0]/.test(value) &&
+const sourcePath = value => string(value) && /\.(tsx|svg|scene)$/i.test(value) && !/[\\:\0]/.test(value) &&
   value.split('/').every(part => part && part !== '.' && part !== '..');
 
 function placement(input, revision) {
@@ -107,12 +109,18 @@ function placement(input, revision) {
   if (!object(anchor) || !kinds.includes(anchor.kind) || !object(target) || !string(target.label))
     throw invalid('Provide a comment anchor and target label.');
   const { kind, layer = null, chapter = null, x, y } = anchor;
-  const hasFrame = kind === 'frame' || kind === 'element';
+  const isScene = kind === 'scene';
+  const scene = isScene ? anchor.scene : null;
+  const viewport = isScene ? anchor.viewport : undefined;
+  const hasFrame = kind === 'frame' || kind === 'element' || isScene;
   const source = kind === 'chapter' ? null : anchor.source;
   const frame = hasFrame ? anchor.frame : null;
   const element = kind === 'element' ? anchor.element : null;
   const frameX = hasFrame ? anchor.frameX : null, frameY = hasFrame ? anchor.frameY : null;
   if (source !== null && !sourcePath(source) || kind !== 'chapter' && !source ||
+    isScene && (!validSceneId(scene) || sceneFromSource(source) !== scene || frame !== scene) ||
+    viewport !== undefined && !validSceneViewport(viewport) ||
+    !isScene && source?.endsWith('.scene') ||
     hasFrame && (!string(frame) || !Number.isFinite(frameX) || !Number.isFinite(frameY)) ||
     kind === 'element' && (typeof element?.id !== 'string' || !/^e1_[\da-f]+$/.test(element.id)) ||
     !Number.isFinite(x) || !Number.isFinite(y) ||
@@ -128,7 +136,9 @@ function placement(input, revision) {
       target.owner != null && !string(target.owner)) throw invalid('Provide a valid element snapshot.');
     Object.assign(snapshot, { tag: target.tag, text: target.text?.slice(0, 120) || null, owner: target.owner ?? null });
   }
-  return { anchor: { kind, source, frame, layer, chapter, element: element ? { id: element.id } : null, x, y, frameX, frameY }, target: snapshot, revision };
+  return { anchor: { kind, ...(isScene ? { scene } : {}),
+    ...(viewport === undefined ? {} : { viewport: { width: viewport.width, height: viewport.height } }),
+    source, frame, layer, chapter, element: element ? { id: element.id } : null, x, y, frameX, frameY }, target: snapshot, revision };
 }
 
 function messageText(text) {
@@ -149,11 +159,12 @@ function linked(thread, projectURL) {
     link: projectURL ? new URL(`?comment=${thread.number}`, projectURL).href : null };
 }
 
-export async function listComments(root, stateDirectory, { status = 'all', source, frame } = {}) {
+export async function listComments(root, stateDirectory, { status = 'all', source, frame, scene } = {}) {
   if (!statuses.includes(status)) throw invalid('Choose --status=open, --status=resolved or --status=all.');
   const { threads } = await readStore(await commentFile(root, stateDirectory));
   const matches = threads.filter(thread => (status === 'all' || thread.status === status) &&
-    (source === undefined || thread.anchor.source === source) && (frame === undefined || thread.anchor.frame === frame));
+    (source === undefined || thread.anchor.source === source) && (frame === undefined || thread.anchor.frame === frame) &&
+    (scene === undefined || thread.anchor.scene === scene));
   const projectURL = matches.length ? await hubProjectURL(root, stateDirectory) : null;
   return { threads: matches.map(thread => linked(thread, projectURL)) };
 }
@@ -162,6 +173,67 @@ export async function readComment(root, stateDirectory, id) {
   const { threads } = await readStore(await commentFile(root, stateDirectory));
   const thread = threads[findThread(threads, id)];
   return { thread: linked(thread, await hubProjectURL(root, stateDirectory)) };
+}
+
+// Dry runs never create state directories. Apply re-plans under the normal writer lock,
+// saves the exact original bytes once, then atomically replaces the store.
+export async function migrateComments(config, stateDirectory, { apply = false } = {}) {
+  if (typeof apply !== 'boolean') throw invalid('apply 必须为布尔值。');
+  const mappings = legacyFrameMappings(config);
+  const file = await commentFile(config.root, stateDirectory);
+  const migrate = async () => {
+    let original;
+    try { original = await readFile(file); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const store = original === undefined ? { nextNumber: 1, threads: [] } : await readStore(file, original);
+    const changes = [], skipped = [];
+    let alreadyScene = 0;
+    for (const thread of store.threads) {
+      const anchor = thread?.anchor;
+      if (!object(anchor)) throw new CliError('STATE_INVALID', '评论缺少有效锚点，迁移已停止。');
+      if (anchor.kind === 'scene') { alreadyScene++; continue; }
+      const identity = { id: thread.id, number: thread.number, source: anchor.source, frame: anchor.frame };
+      if (anchor.kind === 'element') {
+        skipped.push({ ...identity, reason: 'element-requires-remap' });
+        continue;
+      }
+      if (anchor.kind !== 'frame') {
+        skipped.push({ ...identity, reason: 'unsupported-anchor' });
+        continue;
+      }
+      const match = legacyFrameMatch(mappings, anchor.source, anchor.frame);
+      if (match.state !== 'mapped') {
+        skipped.push({ ...identity, reason: match.state, ...(match.scenes.length ? { scenes: match.scenes } : {}) });
+        continue;
+      }
+      const { x, y } = anchor;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        skipped.push({ ...identity, reason: 'invalid-point' });
+        continue;
+      }
+      const scene = match.scenes[0];
+      changes.push({ ...identity, scene });
+      thread.legacyAnchor ??= structuredClone(anchor);
+      thread.anchor = sceneCommentAnchor(config, scene, x, y);
+    }
+    const report = { applied: apply, total: store.threads.length, planned: changes.length,
+      migrated: 0, alreadyScene, changes, skipped, backup: null };
+    if (apply && changes.length) {
+      // Content addressing makes recovery/retry reuse one immutable backup per input.
+      const backup = file + '.before-scenes-' + createHash('sha256').update(original).digest('hex') + '.bak';
+      try { await writeFile(backup, original, { mode: 0o600, flag: 'wx' }); }
+      catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        if (!(await readFile(backup)).equals(original))
+          throw new CliError('STATE_INVALID', '已有评论迁移备份与原始内容不一致，迁移已停止。');
+      }
+      await writeStore(file, store);
+      report.migrated = changes.length;
+      report.backup = backup;
+    }
+    return report;
+  };
+  return apply ? withProjectLock(file, migrate) : migrate();
 }
 
 export async function changeComment(root, stateDirectory, input, { viewer = false, author } = {}) {
@@ -243,13 +315,19 @@ export async function readCommentContext(config, stateDirectory, id) {
   const { thread } = await readComment(config.root, stateDirectory, id);
   const { anchor, target } = thread;
   const result = { ...thread, state: 'attached', elementBox: null, commands: { inspect: null } };
-  if (anchor.kind === 'chapter') {
+  if (anchor.kind === 'scene') {
+    const scene = config.sceneProvider?.scenes.find(scene => scene.id === anchor.scene);
+    if (!scene) result.state = 'gone';
+    else if (anchor.viewport && (anchor.viewport.width !== scene.width || anchor.viewport.height !== scene.height)) result.state = 'changed';
+  } else if (anchor.kind === 'chapter') {
     const assets = listSources(config.design, config.sources)
       .map(file => path.relative(config.design, file).split(path.sep).join('/'))
       .filter(file => !isFeatureInternal(file, config.sources))
       .map(file => ({ path: file }));
     const groups = readGroups(config.design, config.sources);
-    if (!groupAssets({ assets, groups }).some(group => group.layer === anchor.layer && group.title === anchor.chapter)) result.state = 'gone';
+    const implementation = sceneCatalog(config.sceneProvider);
+    const chapters = groupAssets({ assets: [...assets, ...implementation.assets], groups: [...groups, ...implementation.groups] });
+    if (!chapters.some(group => group.layer === anchor.layer && group.title === anchor.chapter)) result.state = 'gone';
   } else {
     const file = path.resolve(config.root, anchor.source);
     const candidates = listSources(config.design, config.sources);
